@@ -57,3 +57,34 @@ extension Wine {
         return copy
     }
 }
+
+// MARK: Vintage
+
+extension Wine {
+    /// Years accepted as a vintage: old enough for any bottle still in a cellar, and no later than
+    /// next year, which allows for a clock or a calendar that is slightly off.
+    static var plausibleVintages: ClosedRange<Int> {
+        1700...(Calendar.current.component(.year, from: Date()) + 1)
+    }
+
+    enum VintageError: LocalizedError, Equatable {
+        case invalid(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .invalid(let text):
+                return "\u{201C}\(text)\u{201D} isn't a vintage year. Enter four digits, such as 2019, or leave it blank."
+            }
+        }
+    }
+
+    /// The vintage typed into the form: nil when blank, a year when plausible, an error otherwise.
+    static func parseVintage(_ input: String) throws -> Int? {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        guard let year = Int(trimmed), plausibleVintages.contains(year) else {
+            throw VintageError.invalid(trimmed)
+        }
+        return year
+    }
+}

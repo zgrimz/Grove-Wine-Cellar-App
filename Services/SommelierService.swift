@@ -5,143 +5,160 @@ enum PairingType {
     case occasion
 }
 
-// Response model matching the required JSON structure
-struct WineRecommendation: Codable {
-    struct RecommendedWine: Codable {
+/// The sommelier's answer.
+struct WineRecommendation: Codable, Equatable {
+    struct RecommendedWine: Codable, Equatable {
         let name: String
-        let producer: String
-        let vintage: String?  // Changed to String to handle "NV", years, etc.
-        let id: String  // Wine ID for precise matching
+        let producer: String?
+        /// A string, to carry "NV" as well as a year.
+        let vintage: String?
+        /// The cellar's id for the wine, as given to the model in the inventory.
+        let id: String
     }
-    
-    struct BetterPairing: Codable {
+
+    struct BetterPairing: Codable, Equatable {
         let wine: String
         let explanation: String
     }
-    
+
     let recommendedWine: RecommendedWine
     let whyThisPair: [String]
+    /// 1 to 10.
     let pairingConfidence: Int
+    /// A wine the user doesn't own that would suit better. Present only when confidence is low.
     let betterPairingRecommendation: BetterPairing?
-    
-    // Updated computed property to handle optional vintage
+
+    /// The wine's name with its vintage, for display.
     var recommendation: String {
-        if let vintage = recommendedWine.vintage {
+        if let vintage = recommendedWine.vintage, !vintage.isEmpty {
             return "\(recommendedWine.name) \(vintage)"
         }
         return recommendedWine.name
     }
-    
-    var why: [String] {
-        whyThisPair
-    }
-    
-    var alternateRecommendation: String? {
-        betterPairingRecommendation.map { "\($0.wine): \($0.explanation)" }
-    }
-    
-    var reasons: String {
-        why.map { "• \($0)" }.joined(separator: "\n")
+}
+
+/// Errors specific to pairing. Failures of the request itself are ``AIRequestError``.
+enum SommelierError: LocalizedError, Equatable {
+    case emptyCellar
+    case noWinesOfColor(WineColor)
+
+    var errorDescription: String? {
+        switch self {
+        case .emptyCellar:
+            return "Your cellar is empty. Add some wines and the sommelier can pick from them."
+        case .noWinesOfColor(let color):
+            return "You have no \(color.rawValue.lowercased()) wines in your cellar. Choose another wine type, or Any."
+        }
     }
 }
 
-class SommelierService {
-    static let shared = SommelierService()
-    private let baseURL = "https://api.anthropic.com/v1/messages"
-    
-    private var apiKey: String {
-        UserDefaults.standard.string(forKey: "claudeAPIKey") ?? ""
+/// Picks a wine from the user's cellar for a dish or an occasion, using whichever AI provider the
+/// user selected.
+enum SommelierService {
+    static func recommend(query: String, inventory: [Wine], pairingType: PairingType = .food,
+                          preferredColor: WineColor? = nil, credentials: AISettings.Credentials,
+                          timeout: TimeInterval = 60) async throws -> WineRecommendation {
+        // Checked before anything is sent: a model asked to choose from nothing invents a wine.
+        let candidates = try candidates(from: inventory, preferredColor: preferredColor)
+
+        let output: [String: Any]
+        do {
+            output = try await AIClient.structuredOutput(
+                request(query: query, candidates: candidates, pairingType: pairingType,
+                        modelID: credentials.modelID, timeout: timeout),
+                provider: credentials.provider, apiKey: credentials.apiKey)
+        } catch let error as AIClient.CallError {
+            throw AIRequestError(error, provider: credentials.provider)
+        }
+        return try recommendation(from: output)
     }
-    
-    private var model: String {
-        UserDefaults.standard.string(forKey: "claudeModel") ?? "claude-sonnet-4-20250514"
+
+    /// The wines the model may choose from: not archived, and of the preferred colour if one is set.
+    static func candidates(from inventory: [Wine], preferredColor: WineColor?) throws -> [Wine] {
+        let current = inventory.filter { !$0.isArchived }
+        guard !current.isEmpty else { throw SommelierError.emptyCellar }
+        guard let preferredColor else { return current }
+        let matching = current.filter { $0.color == preferredColor }
+        guard !matching.isEmpty else { throw SommelierError.noWinesOfColor(preferredColor) }
+        return matching
     }
-    
-    func getWineRecommendations(userQuery: String, inventory: [Wine], pairingType: PairingType = .food, preferredWineColor: WineColor? = nil) async throws -> WineRecommendation {
-        // Check if API key is configured
-        guard !apiKey.isEmpty else {
-            throw SommelierError.missingAPIKey
-        }
-        
-        var filteredInventory = inventory.filter { !$0.isArchived }
-        
-        // Filter by wine color if specified
-        if let preferredColor = preferredWineColor {
-            filteredInventory = filteredInventory.filter { $0.color == preferredColor }
-        }
-        
-        let url = URL(string: baseURL)!
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "content-type")
-        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
-        
-        let inventoryString = try formatInventoryForPrompt(filteredInventory)
-        let pairingContext = pairingType == .food ? "dish/meal" : "occasion"
-        
-let requestBody: [String: Any] = [
-    "model": model,
-    "max_tokens": 1024,
-    "system": """
-        You are a professional sommelier. When given a wine inventory and a \(pairingContext), recommend the best possible wine from that inventory.
-        
-        Return your response in the following exact JSON format:
-        {
-          "recommendedWine": {
-            "name": "Wine Name",
-            "producer": "Producer Name", 
-            "vintage": "YYYY",
-            "id": "WINE_ID_FROM_INVENTORY"
-          },
-          "whyThisPair": [
-            "First reason with wine attributes (acidity, tannin, body, flavor)",
-            "Second reason with complementary aspects"
-          ],
-          "pairingConfidence": N,
-          "betterPairingRecommendation": {
-            "wine": "Alternative wine style/variety", 
-            "explanation": "Why this would be better"
-          }
-        }
-        
-        IMPORTANT: Use the exact "ID" value from the wine inventory for the "id" field in your response.
-        IMPORTANT: For vintage, use the exact value from inventory (could be a year like "2019" or "NV" for non-vintage).
-        Note: betterPairingRecommendation should only be included if pairingConfidence is below 8.
-        """,
-    "messages": [
-        [
-            "role": "user",
-            "content": """
-                Available Wine Inventory:
-                \(inventoryString)
-                
-                \(pairingType == .food ? "Please recommend a wine to pair with this dish:" : "Please recommend a wine for this occasion:")
-                \(userQuery)
-                """
-        ]
-    ]
-]
-        
-        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse,
-              httpResponse.statusCode == 200 else {
-            throw SommelierError.apiError
-        }
-        
-        let claudeResponse = try JSONDecoder().decode(ClaudeResponse.self, from: data)
-        guard let responseText = claudeResponse.content.first?.text else {
-            throw SommelierError.noRecommendations
-        }
-        
-        return try parseRecommendation(from: responseText)
+
+    // MARK: Request construction
+
+    static func request(query: String, candidates: [Wine], pairingType: PairingType,
+                        modelID: String, timeout: TimeInterval) -> AIStructuredRequest {
+        let ask = pairingType == .food
+            ? "Please recommend a wine to pair with this dish:"
+            : "Please recommend a wine for this occasion:"
+        return AIStructuredRequest(
+            modelID: modelID,
+            maxTokens: 1024,
+            systemPrompt: systemPrompt(for: pairingType),
+            userText: """
+            Available Wine Inventory:
+            \(formatInventory(candidates))
+
+            \(ask)
+            \(query)
+            """,
+            image: nil,
+            schema: schema,
+            timeout: timeout)
     }
-    
-    private func formatInventoryForPrompt(_ inventory: [Wine]) throws -> String {
-        let inventoryItems = inventory.map { wine in
+
+    private static func systemPrompt(for pairingType: PairingType) -> String {
+        let subject = pairingType == .food ? "dish or meal" : "occasion"
+        return """
+        You are a professional sommelier. Given a wine inventory and a \(subject), recommend the \
+        single best wine from that inventory.
+
+        Rules:
+        - Choose only from the inventory. Copy the chosen wine's ID exactly into id, and its name, \
+        producer and vintage as the inventory gives them. Use null for a producer or vintage the \
+        inventory doesn't list.
+        - whyThisPair is two to four short reasons, each tied to the wine's own character \
+        (acidity, tannin, body, flavour) and how it meets the \(subject).
+        - pairingConfidence is a whole number from 1 to 10 for how well this wine suits the \
+        \(subject). Be honest when the inventory has nothing ideal.
+        - Set betterPairingRecommendation only when pairingConfidence is below 8: a wine style or \
+        variety not in the inventory that would suit better, and why. Otherwise null.
+        """
+    }
+
+    static let schema = AISchema(
+        name: "recommend_wine",
+        description: "Record the wine chosen from the inventory and why.",
+        properties: [
+            "recommendedWine": [
+                "type": "object",
+                "properties": [
+                    "id": ["type": "string", "description": "The ID value from the inventory."],
+                    "name": ["type": "string"],
+                    "producer": ["type": ["string", "null"]],
+                    "vintage": ["type": ["string", "null"], "description": "The year, or NV."],
+                ] as [String: Any],
+                "required": ["id", "name", "producer", "vintage"],
+            ] as [String: Any],
+            "whyThisPair": ["type": "array", "items": ["type": "string"]] as [String: Any],
+            "pairingConfidence": ["type": "integer", "description": "1 to 10."],
+            "betterPairingRecommendation": [
+                "anyOf": [
+                    [
+                        "type": "object",
+                        "properties": [
+                            "wine": ["type": "string"],
+                            "explanation": ["type": "string"],
+                        ],
+                        "required": ["wine", "explanation"],
+                    ] as [String: Any],
+                    ["type": "null"],
+                ],
+            ],
+        ],
+        required: ["recommendedWine", "whyThisPair", "pairingConfidence", "betterPairingRecommendation"])
+
+    static func formatInventory(_ inventory: [Wine]) -> String {
+        inventory.map { wine in
             var item = "ID: \(wine.id.uuidString)\n"
             item += "Name: \(wine.name)\n"
             if let producer = wine.producer {
@@ -152,6 +169,10 @@ let requestBody: [String: Any] = [
             }
             item += "Color: \(wine.color.rawValue)\n"
             item += "Style: \(wine.style.rawValue)\n"
+            if !wine.sweetness.isEmpty {
+                let levels = wine.sweetness.map(\.rawValue).sorted().joined(separator: ", ")
+                item += "Sweetness: \(levels)\n"
+            }
             if let region = wine.region {
                 item += "Region: \(region)\n"
             }
@@ -163,61 +184,22 @@ let requestBody: [String: Any] = [
             }
             return item
         }
-        
-        return inventoryItems.joined(separator: "\n---\n")
+        .joined(separator: "\n---\n")
     }
-    
-    private func parseRecommendation(from text: String) throws -> WineRecommendation {
-        print("Raw response from Claude:", text)
-        
-        guard let jsonStart = text.firstIndex(of: "{"),
-              let jsonEnd = text.lastIndex(of: "}") else {
-            print("Failed to find JSON markers in response")
-            throw SommelierError.invalidResponseFormat
+
+    // MARK: Reading the answer
+
+    static func recommendation(from output: [String: Any]) throws -> WineRecommendation {
+        guard let data = try? JSONSerialization.data(withJSONObject: output),
+              let decoded = try? JSONDecoder().decode(WineRecommendation.self, from: data),
+              !decoded.recommendedWine.name.isEmpty else {
+            throw AIRequestError.noUsableAnswer
         }
-        
-        let jsonString = String(text[jsonStart...jsonEnd])
-        print("Extracted JSON string:", jsonString)
-        
-        do {
-            let jsonData = jsonString.data(using: .utf8)!
-            let recommendation = try JSONDecoder().decode(WineRecommendation.self, from: jsonData)
-            return recommendation
-        } catch {
-            print("JSON Decoding error:", error)
-            throw SommelierError.invalidResponseFormat
-        }
-    }
-    
-    enum SommelierError: Error, LocalizedError {
-        case missingAPIKey
-        case apiError
-        case noRecommendations
-        case invalidResponseFormat
-        
-        var errorDescription: String? {
-            switch self {
-            case .missingAPIKey:
-                return "Please set your Claude API key in Settings to use AI features."
-            case .apiError:
-                return "Unable to connect to Claude API. Please check your API key and internet connection."
-            case .noRecommendations:
-                return "No wine recommendations were returned from the API."
-            case .invalidResponseFormat:
-                return "Received an unexpected response format from the API."
-            }
-        }
-    }
-    
-    private struct ClaudeResponse: Codable {
-        let content: [Content]
-        let id: String
-        let model: String
-        let role: String
-        
-        struct Content: Codable {
-            let text: String
-            let type: String
-        }
+        // The schema can't bound a number, so the range is enforced here.
+        return WineRecommendation(
+            recommendedWine: decoded.recommendedWine,
+            whyThisPair: decoded.whyThisPair.filter { !$0.isEmpty },
+            pairingConfidence: min(max(decoded.pairingConfidence, 1), 10),
+            betterPairingRecommendation: decoded.betterPairingRecommendation)
     }
 }

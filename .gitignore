@@ -1,0 +1,52 @@
+# macOS
+.DS_Store
+._*
+.Spotlight-V100
+.Trashes
+
+# Xcode — per-user state
+xcuserdata/
+*.xcuserstate
+*.xcuserdatad/
+
+# Xcode — build products
+build/
+DerivedData/
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Packages/
+
+# Provisioning / signing — never commit these
+*.mobileprovision
+*.provisionprofile
+*.p12
+*.cer
+*.certSigningRequest
+
+# Claude Code — local settings and worktrees
+.claude/
+
+# Files that have held API keys or service credentials. Keys belong in the Keychain, entered in
+# the app's Settings, never in the repository.
+Config.plist
+apptics-config.plist
+
+# Scratch
+*.log
+
+# Test results and archives
+*.xcresult
+*.xcarchive
+
+# App Store Connect API keys and local environment files
+*.p8
+AuthKey_*
+.env
+.env.*

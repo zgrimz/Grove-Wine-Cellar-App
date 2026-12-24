@@ -5,7 +5,6 @@ import Combine
 struct WineCellarQueryView: View {
     @StateObject private var viewModel: WineCellarQueryViewModel
     @FocusState private var isFocused: Bool
-    @State private var keyboardHeight: CGFloat = 0
     
     init(repository: WineRepository) {
         _viewModel = StateObject(wrappedValue: WineCellarQueryViewModel(repository: repository))
@@ -13,21 +12,27 @@ struct WineCellarQueryView: View {
     
     var body: some View {
         VStack(spacing: 20) {
-            if let pairing = viewModel.currentPairing {
+            if let recommendation = viewModel.currentRecommendation {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
                         // Header with wine glass icon
-                        HStack {
-                            Image(systemName: "wineglass.fill")
-                                .font(.title2)
-                                .foregroundColor(.accentColor)
-                            Text("Your Pairing Recommendation")
-                                .font(.title2)
-                                .fontWeight(.semibold)
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Image(systemName: "wineglass.fill")
+                                    .font(.title2)
+                                    .foregroundColor(.accentColor)
+                                Text("Your Pairing Recommendation")
+                                    .font(.title2)
+                                    .fontWeight(.semibold)
+                            }
+                            if let query = viewModel.answeredQuery {
+                                Text("For: \(query)")
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                            }
                         }
                         
-                        // Display structured content using the actual recommendation object
-                        if let recommendation = viewModel.currentRecommendation {
+                        Group {
                             // Recommended wine card
                             VStack(alignment: .leading, spacing: 12) {
                                 HStack {
@@ -117,14 +122,6 @@ struct WineCellarQueryView: View {
                                     .cornerRadius(12)
                                 }
                             }
-                        } else {
-                            // Fallback to original display
-                            Text(pairing.content)
-                                .font(.body)
-                                .padding()
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color.secondary.opacity(0.1))
-                                .cornerRadius(12)
                         }
                     }
                     .padding()
@@ -200,6 +197,16 @@ struct WineCellarQueryView: View {
                     
                     // Enhanced input with better visual design
                     VStack(spacing: 16) {
+                        if let message = viewModel.errorMessage {
+                            Label(message, systemImage: "exclamationmark.triangle")
+                                .font(.subheadline)
+                                .foregroundColor(.primary)
+                                .padding()
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.orange.opacity(0.15))
+                                .cornerRadius(12)
+                        }
+
                         HStack {
                             Image(systemName: "magnifyingglass")
                                 .foregroundColor(.secondary)
@@ -228,11 +235,11 @@ struct WineCellarQueryView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding()
-                            .background(viewModel.foodInput.isEmpty || viewModel.isLoading ? Color.secondary : Color.accentColor)
+                            .background(viewModel.canAsk ? Color.accentColor : Color.secondary)
                             .foregroundColor(.white)
                             .cornerRadius(12)
                         }
-                        .disabled(viewModel.foodInput.isEmpty || viewModel.isLoading)
+                        .disabled(!viewModel.canAsk)
                     }
                     .id("inputSection")
                     
@@ -251,10 +258,9 @@ struct WineCellarQueryView: View {
         .navigationTitle("Wine Pairing")
         .overlay {
             if viewModel.isLoading {
-                ProgressView()
+                ProgressView("Choosing a wine…")
                     .padding()
-                    .background(Color.secondary.colorInvert())
-                    .cornerRadius(8)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                     .shadow(radius: 4)
             }
         }
@@ -268,7 +274,7 @@ struct WineCellarQueryView: View {
                 .foregroundColor(.primary)
             
             HStack {
-                Text(recommendation.recommendedWine.producer)
+                Text(matchedWine?.producer ?? recommendation.recommendedWine.producer ?? "")
                     .font(.subheadline)
                     .foregroundColor(.secondary)
                 
@@ -310,41 +316,4 @@ struct WineCellarQueryView: View {
         .background(Color.accentColor.opacity(0.1))
         .cornerRadius(12)
     }
-    
-    private func parseRecommendation(from content: String) -> ParsedRecommendation? {
-        let lines = content.components(separatedBy: .newlines)
-        var wine: String?
-        var confidence: Int?
-        var reasons: [String] = []
-        var alternative: String?
-        
-        for line in lines {
-            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            
-            if trimmed.hasPrefix("Recommended Wine:") {
-                wine = String(trimmed.dropFirst("Recommended Wine:".count)).trimmingCharacters(in: .whitespaces)
-            } else if trimmed.hasPrefix("Pairing Confidence:") {
-                let confidenceString = String(trimmed.dropFirst("Pairing Confidence:".count)).trimmingCharacters(in: .whitespaces)
-                confidence = Int(confidenceString.components(separatedBy: "/").first ?? "")
-            } else if trimmed.hasPrefix("Alternative Suggestion:") {
-                alternative = String(trimmed.dropFirst("Alternative Suggestion:".count)).trimmingCharacters(in: .whitespaces)
-            } else if !trimmed.isEmpty && !trimmed.hasPrefix("Why This Pairing Works:") && !trimmed.hasPrefix("Pairing Confidence:") && wine != nil {
-                // This might be a reason
-                reasons.append(trimmed)
-            }
-        }
-        
-        if let wine = wine {
-            return ParsedRecommendation(wine: wine, confidence: confidence, reasons: reasons, alternative: alternative)
-        }
-        
-        return nil
-    }
-}
-
-struct ParsedRecommendation {
-    let wine: String
-    let confidence: Int?
-    let reasons: [String]
-    let alternative: String?
 }

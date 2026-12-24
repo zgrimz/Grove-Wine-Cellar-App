@@ -36,12 +36,9 @@ class WineRepository: ObservableObject {
         entity.sweetness = Array(wine.sweetness).map { $0.rawValue }.joined(separator: ",")
         entity.producer = wine.producer
         entity.notes = wine.notes
-        // Store vintage as Int16
-        if let vintage = wine.vintage {
-            entity.vintage = Int16(vintage)
-        } else {
-            entity.vintage = 0  // or some sentinel value like -1
-        }
+        // Stored as Int16, with 0 meaning "no vintage". `exactly`, because a plain conversion
+        // traps on a number that doesn't fit, and this value comes from a text field.
+        entity.vintage = wine.vintage.flatMap { Int16(exactly: $0) } ?? 0
         entity.region = wine.region
         entity.varietal = wine.varietal
         entity.imagePath = wine.imagePath
@@ -104,8 +101,14 @@ class WineRepository: ObservableObject {
         request.predicate = NSPredicate(format: "id == %@", id as CVarArg)
         
         let entities = try context.fetch(request)
+        let imagePaths = entities.compactMap(\.imagePath)
         entities.forEach(context.delete)
         try context.save()
+
+        // After the save, so a failed delete keeps its photo. A photo that is already gone is fine.
+        for path in imagePaths {
+            try? ImageStorageService.shared.deleteImage(atPath: path)
+        }
     }
 
     func toggleArchived(_ wine: Wine) throws {

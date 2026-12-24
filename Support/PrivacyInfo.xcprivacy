@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<!-- These entries must stay in step with the App Store Connect App Privacy answers; Apple checks
+	     the two against each other. -->
+	<!-- Empty on purpose. Nothing is collected by the developer. What leaves the device (a label
+	     photo, or the cellar's contents for a pairing) goes directly from the device to the AI
+	     provider the user chose, under the user's own API key, behind an in-app disclosure and
+	     consent alert. Any row added here changes the App Store label, so App Store Connect has to
+	     change in the same release. -->
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<!-- CA92.1 covers `UserDefaults.standard`, which only the app itself reads and writes: the AI
+		     on/off switch, the chosen provider and models, and the cached model lists. -->
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>CA92.1</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

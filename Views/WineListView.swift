@@ -119,8 +119,13 @@ struct WineListView: View {
         .refreshable {
             await viewModel.loadWines()
         }
-        .onAppear {
-            print("View appeared. Total wines: \(viewModel.filteredWines.count)")
+        .alert("Something Went Wrong", isPresented: Binding(
+            get: { viewModel.errorMessage != nil },
+            set: { if !$0 { viewModel.errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(viewModel.errorMessage ?? "")
         }
         .alert("Delete Wine", isPresented: $showingDeleteAlert) {
             Button("Delete", role: .destructive) {

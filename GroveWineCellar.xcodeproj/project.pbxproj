@@ -31,12 +31,6 @@
 		6B4710352D07AD5000C8FC37 /* PersistenceController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B4710092D079BB400C8FC37 /* PersistenceController.swift */; };
 		6B4710362D07AD5000C8FC37 /* WineRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B47100A2D079BC900C8FC37 /* WineRepository.swift */; };
 		6B5FE3A02E3849A600664D6C /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B5FE39F2E3849A600664D6C /* SettingsView.swift */; };
-		6B6D8E7B2DC825140065C738 /* AppticsAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = 6B6D8E7A2DC825140065C738 /* AppticsAnalytics */; };
-		6B6D8E7D2DC825140065C738 /* AppticsApiTracker in Frameworks */ = {isa = PBXBuildFile; productRef = 6B6D8E7C2DC825140065C738 /* AppticsApiTracker */; };
-		6B6D8E7F2DC825140065C738 /* AppticsCrossPromotion in Frameworks */ = {isa = PBXBuildFile; productRef = 6B6D8E7E2DC825140065C738 /* AppticsCrossPromotion */; };
-		6B6D8E812DC825140065C738 /* AppticsExtension in Frameworks */ = {isa = PBXBuildFile; productRef = 6B6D8E802DC825140065C738 /* AppticsExtension */; };
-		6B6D8E832DC825140065C738 /* AppticsFeedbackKit in Frameworks */ = {isa = PBXBuildFile; productRef = 6B6D8E822DC825140065C738 /* AppticsFeedbackKit */; };
-		6B6D8E852DC82A5A0065C738 /* apptics-config.plist in Resources */ = {isa = PBXBuildFile; fileRef = 6B6D8E842DC82A5A0065C738 /* apptics-config.plist */; };
 		6B7258062D3B502100964366 /* ChatMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B7258052D3B502000964366 /* ChatMessage.swift */; };
 		6B786F2A2D0930820058F4EF /* SubtypeSelectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B786F292D09307C0058F4EF /* SubtypeSelectionView.swift */; };
 		6B889A0F2E14C2BC00DF589F /* FilterPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B889A0E2E14C2BC00DF589F /* FilterPanelView.swift */; };
@@ -48,7 +42,6 @@
 		6BA349ED2D85175600DA23F2 /* WineColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BA349EC2D85175600DA23F2 /* WineColor.swift */; };
 		6BA349EF2D85175C00DA23F2 /* WineStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BA349EE2D85175C00DA23F2 /* WineStyle.swift */; };
 		6BA349F12D85176200DA23F2 /* WineSweetness.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BA349F02D85176200DA23F2 /* WineSweetness.swift */; };
-		6BA349F32D8519E500DA23F2 /* Config.plist in Resources */ = {isa = PBXBuildFile; fileRef = 6BA349F22D8519E500DA23F2 /* Config.plist */; };
 		6BF1D14A2D3A01C700716321 /* SommelierService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BF1D1492D3A01C700716321 /* SommelierService.swift */; };
 		6BF1D14C2D3A01D900716321 /* WineCellarQueryViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BF1D14B2D3A01D900716321 /* WineCellarQueryViewModel.swift */; };
 		6BF1D14E2D3A01FA00716321 /* WineCellarQueryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BF1D14D2D3A01FA00716321 /* WineCellarQueryView.swift */; };
@@ -99,7 +92,6 @@
 		6B4710222D07AB3F00C8FC37 /* ImagePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImagePicker.swift; sourceTree = "<group>"; };
 		6B4710232D07AB7300C8FC37 /* GroveWineCellarApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroveWineCellarApp.swift; sourceTree = "<group>"; };
 		6B5FE39F2E3849A600664D6C /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
-		6B6D8E842DC82A5A0065C738 /* apptics-config.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "apptics-config.plist"; sourceTree = "<group>"; };
 		6B7258052D3B502000964366 /* ChatMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMessage.swift; sourceTree = "<group>"; };
 		6B786F202D07B15A0058F4EF /* GroveWineCellar-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = "GroveWineCellar-Info.plist"; sourceTree = "<group>"; };
 		6B786F212D07B22D0058F4EF /* GroveWineCellar.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = GroveWineCellar.entitlements; sourceTree = "<group>"; };
@@ -113,7 +105,6 @@
 		6BA349EC2D85175600DA23F2 /* WineColor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WineColor.swift; sourceTree = "<group>"; };
 		6BA349EE2D85175C00DA23F2 /* WineStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WineStyle.swift; sourceTree = "<group>"; };
 		6BA349F02D85176200DA23F2 /* WineSweetness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WineSweetness.swift; sourceTree = "<group>"; };
-		6BA349F22D8519E500DA23F2 /* Config.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Config.plist; sourceTree = "<group>"; };
 		6BF1D1492D3A01C700716321 /* SommelierService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SommelierService.swift; sourceTree = "<group>"; };
 		6BF1D14B2D3A01D900716321 /* WineCellarQueryViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WineCellarQueryViewModel.swift; sourceTree = "<group>"; };
 		6BF1D14D2D3A01FA00716321 /* WineCellarQueryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WineCellarQueryView.swift; sourceTree = "<group>"; };
@@ -130,6 +121,16 @@
 			path = GroveWineCellarUITests;
 			sourceTree = "<group>";
 		};
+		6BC0DE012F1D000100A1C0DE /* AI */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = AI;
+			sourceTree = "<group>";
+		};
+		6BC0DE022F1D000100A1C0DE /* Support */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Support;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -137,11 +138,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				6B6D8E7D2DC825140065C738 /* AppticsApiTracker in Frameworks */,
-				6B6D8E7B2DC825140065C738 /* AppticsAnalytics in Frameworks */,
-				6B6D8E812DC825140065C738 /* AppticsExtension in Frameworks */,
-				6B6D8E832DC825140065C738 /* AppticsFeedbackKit in Frameworks */,
-				6B6D8E7F2DC825140065C738 /* AppticsCrossPromotion in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -166,8 +162,6 @@
 			isa = PBXGroup;
 			children = (
 				6B889A132E14C97E00DF589F /* Utilities */,
-				6B6D8E842DC82A5A0065C738 /* apptics-config.plist */,
-				6BA349F22D8519E500DA23F2 /* Config.plist */,
 				6B2144DE2D3DF0C6006DB146 /* Media.xcassets */,
 				6B786F212D07B22D0058F4EF /* GroveWineCellar.entitlements */,
 				6B786F202D07B15A0058F4EF /* GroveWineCellar-Info.plist */,
@@ -176,6 +170,7 @@
 				6B4710162D079F1A00C8FC37 /* Views */,
 				6B4710132D079EC800C8FC37 /* ViewModels */,
 				6B4710102D079E8F00C8FC37 /* Services */,
+				6BC0DE022F1D000100A1C0DE /* Support */,
 				6B4710252D07AC8500C8FC37 /* Models */,
 				6B4710082D079BAA00C8FC37 /* Persistence */,
 				6B470FE12D079A6200C8FC37 /* GroveWineCellarTests */,
@@ -207,6 +202,7 @@
 		6B4710102D079E8F00C8FC37 /* Services */ = {
 			isa = PBXGroup;
 			children = (
+				6BC0DE012F1D000100A1C0DE /* AI */,
 				6BF1D1492D3A01C700716321 /* SommelierService.swift */,
 				6B4710122D079EAA00C8FC37 /* VisionService.swift */,
 				6B4710112D079E9700C8FC37 /* ImageStorageService.swift */,
@@ -302,13 +298,12 @@
 			);
 			dependencies = (
 			);
+			fileSystemSynchronizedGroups = (
+				6BC0DE012F1D000100A1C0DE /* AI */,
+				6BC0DE022F1D000100A1C0DE /* Support */,
+			);
 			name = GroveWineCellar;
 			packageProductDependencies = (
-				6B6D8E7A2DC825140065C738 /* AppticsAnalytics */,
-				6B6D8E7C2DC825140065C738 /* AppticsApiTracker */,
-				6B6D8E7E2DC825140065C738 /* AppticsCrossPromotion */,
-				6B6D8E802DC825140065C738 /* AppticsExtension */,
-				6B6D8E822DC825140065C738 /* AppticsFeedbackKit */,
 			);
 			productName = GroveWineCellar;
 			productReference = 6B470FC82D079A6000C8FC37 /* GroveWineCellar.app */;
@@ -392,9 +387,6 @@
 			);
 			mainGroup = 6B470FBF2D079A6000C8FC37;
 			minimizedProjectReferenceProxies = 1;
-			packageReferences = (
-				6B6D8E792DC825140065C738 /* XCRemoteSwiftPackageReference "Apptics-SP" */,
-			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 6B470FC92D079A6000C8FC37 /* Products */;
 			projectDirPath = "";
@@ -412,8 +404,6 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				6BA349F32D8519E500DA23F2 /* Config.plist in Resources */,
-				6B6D8E852DC82A5A0065C738 /* apptics-config.plist in Resources */,
 				6B2144DF2D3DF0C6006DB146 /* Media.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -841,45 +831,6 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
-
-/* Begin XCRemoteSwiftPackageReference section */
-		6B6D8E792DC825140065C738 /* XCRemoteSwiftPackageReference "Apptics-SP" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/zoho/Apptics-SP/";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 2.2.6003;
-			};
-		};
-/* End XCRemoteSwiftPackageReference section */
-
-/* Begin XCSwiftPackageProductDependency section */
-		6B6D8E7A2DC825140065C738 /* AppticsAnalytics */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 6B6D8E792DC825140065C738 /* XCRemoteSwiftPackageReference "Apptics-SP" */;
-			productName = AppticsAnalytics;
-		};
-		6B6D8E7C2DC825140065C738 /* AppticsApiTracker */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 6B6D8E792DC825140065C738 /* XCRemoteSwiftPackageReference "Apptics-SP" */;
-			productName = AppticsApiTracker;
-		};
-		6B6D8E7E2DC825140065C738 /* AppticsCrossPromotion */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 6B6D8E792DC825140065C738 /* XCRemoteSwiftPackageReference "Apptics-SP" */;
-			productName = AppticsCrossPromotion;
-		};
-		6B6D8E802DC825140065C738 /* AppticsExtension */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 6B6D8E792DC825140065C738 /* XCRemoteSwiftPackageReference "Apptics-SP" */;
-			productName = AppticsExtension;
-		};
-		6B6D8E822DC825140065C738 /* AppticsFeedbackKit */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 6B6D8E792DC825140065C738 /* XCRemoteSwiftPackageReference "Apptics-SP" */;
-			productName = AppticsFeedbackKit;
-		};
-/* End XCSwiftPackageProductDependency section */
 
 /* Begin XCVersionGroup section */
 		6B47100B2D079BF500C8FC37 /* WineDataModel.xcdatamodeld */ = {

@@ -4,39 +4,54 @@ import Foundation
 
 struct WineFormView: View {
     @Environment(\.dismiss) private var dismiss
-    @ObservedObject private var viewModel: WineFormViewModel
+    // A StateObject, so the form's contents survive the parent view being rebuilt.
+    @StateObject private var viewModel: WineFormViewModel
     @State private var showingImageOptions = false
     @State private var showingError = false
     @State private var errorMessage = ""
     @State private var showingSweetnessSelection = false
-    
+
     init(onSave: @escaping (Wine) async -> Void, wine: Wine? = nil) {
-        self.viewModel = WineFormViewModel(onSave: onSave, wine: wine)
+        _viewModel = StateObject(wrappedValue: WineFormViewModel(onSave: onSave, wine: wine))
     }
-    
+
     var body: some View {
         Form {
-            Section(header: Text("Photo")) {
-                HStack {
-                    Spacer()
-                    if let image = viewModel.image {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(height: 200)
-                    } else {
-                        Image(systemName: "camera")
-                            .font(.system(size: 40))
-                            .foregroundColor(.gray)
-                            .frame(height: 200)
-                    }
-                    Spacer()
-                }
-                .onTapGesture {
+            Section {
+                Button {
                     showingImageOptions = true
+                } label: {
+                    HStack {
+                        Spacer()
+                        if let image = viewModel.image {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(height: 200)
+                        } else {
+                            Image(systemName: "camera")
+                                .font(.system(size: 40))
+                                .foregroundColor(.gray)
+                                .frame(height: 200)
+                        }
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(viewModel.image == nil ? "Add photo" : "Change photo")
+            } header: {
+                Text("Photo")
+            } footer: {
+                if viewModel.canScanLabels {
+                    Text(viewModel.isEditMode
+                         ? "A new photo of the label fills in any details that are blank."
+                         : "Take a photo of the label to fill in the details.")
+                } else {
+                    Text("Turn on AI features in Settings to fill in the details from a photo of the label.")
                 }
             }
-            
+
             Section(header: Text("Wine Details")) {
                 TextField("Name", text: $viewModel.name)
                 Picker("Color", selection: $viewModel.color) {
@@ -49,7 +64,7 @@ struct WineFormView: View {
                         Text(style.rawValue).tag(style)
                     }
                 }
-                
+
                 Button(action: {
                     showingSweetnessSelection = true
                 }) {
@@ -61,7 +76,7 @@ struct WineFormView: View {
                     }
                 }
             }
-            
+
             Section(header: Text("Additional Details")) {
                 TextField("Producer", text: $viewModel.producer)
                 TextField("Vintage", text: $viewModel.vintage)
@@ -69,12 +84,14 @@ struct WineFormView: View {
                 TextField("Region", text: $viewModel.region)
                 TextField("Varietal", text: $viewModel.varietal)
             }
-            
+
             Section(header: Text("Notes")) {
                 TextEditor(text: $viewModel.notes)
                     .frame(minHeight: 100)
             }
         }
+        // Nothing typed during a scan survives it, so the form waits for the scan.
+        .disabled(viewModel.isProcessing)
         .navigationTitle(viewModel.isEditMode ? "Edit Wine" : "Add Wine")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -87,37 +104,35 @@ struct WineFormView: View {
                 Button("Save") {
                     save()
                 }
-                .disabled(viewModel.name.isEmpty)
+                .disabled(!viewModel.canSave)
             }
         }
-        .sheet(isPresented: $viewModel.showingCamera) {
-            ImagePicker(image: $viewModel.image, sourceType: .camera)
-                .onDisappear {
-                    processImageIfNeeded()
-                }
+        // Full screen: in a sheet the camera is letterboxed and its controls are cut off.
+        .fullScreenCover(isPresented: $viewModel.showingCamera) {
+            ImagePicker(sourceType: .camera, onPick: photoPicked)
+                .ignoresSafeArea()
         }
         .sheet(isPresented: $viewModel.showingImagePicker) {
-            ImagePicker(image: $viewModel.image, sourceType: .photoLibrary)
-                .onDisappear {
-                    processImageIfNeeded()
-                }
+            ImagePicker(sourceType: .photoLibrary, onPick: photoPicked)
         }
         .sheet(isPresented: $showingSweetnessSelection) {
             SweetnessSelectionView(selectedSweetness: $viewModel.sweetness)
         }
-        .actionSheet(isPresented: $showingImageOptions) {
-            ActionSheet(
-                title: Text("Add Photo"),
-                buttons: [
-                    .default(Text("Take Photo")) {
-                        viewModel.showingCamera = true
-                    },
-                    .default(Text("Choose from Library")) {
-                        viewModel.showingImagePicker = true
-                    },
-                    .cancel()
-                ]
-            )
+        .confirmationDialog("Photo", isPresented: $showingImageOptions, titleVisibility: .hidden) {
+            if ImagePicker.isCameraAvailable {
+                Button("Take Photo") {
+                    viewModel.showingCamera = true
+                }
+            }
+            Button("Choose from Library") {
+                viewModel.showingImagePicker = true
+            }
+            if viewModel.image != nil {
+                Button("Remove Photo", role: .destructive) {
+                    viewModel.image = nil
+                }
+            }
+            Button("Cancel", role: .cancel) {}
         }
         .alert("Error", isPresented: $showingError) {
             Button("OK", role: .cancel) { }
@@ -126,15 +141,14 @@ struct WineFormView: View {
         }
         .overlay {
             if viewModel.isProcessing {
-                ProgressView("Processing image...")
+                ProgressView("Reading label…")
                     .padding()
-                    .background(Color.secondary.colorInvert())
-                    .cornerRadius(8)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                     .shadow(radius: 4)
             }
         }
     }
-    
+
     private var sweetnessDisplayText: String {
         if viewModel.sweetness.isEmpty {
             return "None"
@@ -144,32 +158,21 @@ struct WineFormView: View {
             .sorted()
             .joined(separator: ", ")
     }
-    
-    private func processImageIfNeeded() {
-        if let image = viewModel.image {
-            Task {
-                do {
-                    let attributes = try await viewModel.processImage(image)
-                    await MainActor.run {
-                        viewModel.name = attributes.name
-                        viewModel.color = attributes.color
-                        viewModel.style = attributes.style
-                        viewModel.sweetness = attributes.sweetness ?? []
-                        viewModel.producer = attributes.producer ?? ""
-                        viewModel.vintage = attributes.vintage.map(String.init) ?? ""
-                        viewModel.region = attributes.region ?? ""
-                        viewModel.varietal = attributes.varietal ?? ""
-                    }
-                } catch {
-                    await MainActor.run {
-                        errorMessage = error.localizedDescription
-                        showingError = true
-                    }
-                }
+
+    /// Runs only for a photo the user just took or chose, never when a picker is cancelled.
+    private func photoPicked(_ image: UIImage) {
+        viewModel.image = image
+        Task {
+            do {
+                try await viewModel.scanLabel(in: image)
+            } catch {
+                // The photo is attached either way. Only the reading failed.
+                errorMessage = error.localizedDescription
+                showingError = true
             }
         }
     }
-    
+
     private func save() {
         Task {
             do {

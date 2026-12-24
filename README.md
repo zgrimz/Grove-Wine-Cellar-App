@@ -6,7 +6,7 @@ Grove Wine Cellar is a basic wine tracking iOS application designed to help wine
 
 ## Features
 
-- **AI Label Recognition**: Take a photo of your wine bottle label and let the app identify and auto-populate wine details using Claude Vision AI
+- **AI Label Recognition**: Take a photo of your wine bottle label and let the app identify and auto-populate wine details
 - **Wine Tracking**: Track wine name, producer, vintage, region, varietal, color, style, and sweetness level
 - **Filter and Search**: Filter your collection by color (red, white, rosé, orange) and style (still, sparkling, fortified), as well as search your inventory
 - **Archive System**: Easily archive consumed wines while maintaining your historical record
@@ -22,7 +22,15 @@ Grove Wine Cellar is a basic wine tracking iOS application designed to help wine
 ## Technical Details
 
 - Written in Swift using SwiftUI
-- Uses Core Data for local storage of wine information
 - Camera integration for wine label photos
 - Image storage with efficient compression
-- Uses Claude API for vision and LLM querying
+- Core Data for local storage of wine information
+- Optional AI features, off by default, using your own Anthropic or OpenAI API key. Keys are kept in the device Keychain and sent only to their provider. The model list comes from the provider, so there are no model IDs built into the app.
+
+## Building
+
+Open `GroveWineCellar.xcodeproj` in Xcode 16.1 or later and run the `GroveWineCellar` scheme. There are no package dependencies and no configuration files to add.
+
+To use the AI features, open Settings in the app, turn on **Enable AI Features**, and paste an API key. The app loads the models that key can use and picks one for label scanning and one for pairing; you can change either.
+
+Run the unit tests with `xcodebuild test -scheme GroveWineCellar -only-testing:GroveWineCellarTests -destination 'platform=iOS Simulator,name=<an iPhone>'`. CI runs them on every push.

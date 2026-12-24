@@ -1,243 +1,155 @@
-import UIKit
 import Foundation
 
-class VisionService {
-    static let shared = VisionService()
-    private let baseURL = "https://api.anthropic.com/v1/messages"
-    
-    private var apiKey: String {
-        UserDefaults.standard.string(forKey: "claudeAPIKey") ?? ""
-    }
-    
-    private var model: String {
-        UserDefaults.standard.string(forKey: "claudeModel") ?? "claude-sonnet-4-20250514"
-    }
-    
-    // Intermediate struct to match the API response format
-    private struct APIWineResponse: Codable {
-        let name: String
-        let color: WineColor
-        let style: WineStyle
-        let sweetness: WineSweetness?
-        let producer: String?
-        let vintage: Int?
-        let region: String?
-        let varietal: String?
-    }
+/// Errors specific to reading a label photo. Failures of the request itself are ``AIRequestError``.
+enum LabelScanError: LocalizedError, Equatable {
+    case imageUnreadable
+    case noWineFound
 
-    func recognizeWineLabel(_ image: UIImage) async throws -> RecognizedWineAttributes {
-        // Check if API key is configured
-        guard !apiKey.isEmpty else {
-            throw VisionError.missingAPIKey
-        }
-        
-        // Calculate optimal dimensions based on aspect ratio
-        let optimizedImage = image.optimizedForClaude()
-        
-        guard let imageData = optimizedImage.jpegData(compressionQuality: 0.7) else {
-            throw VisionError.imageProcessingFailed
-        }
-
-        // Encode the image as base64
-        let base64Image = imageData.base64EncodedString()
-        print("Base64 image encoded successfully.")
-
-        let url = URL(string: baseURL)!
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "content-type")
-        request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
-
-        // Construct the API request body
-        let requestBody: [String: Any] = [
-            "model": model,
-            "max_tokens": 1024,
-            "messages": [
-                [
-                    "role": "user",
-                    "content": [
-                        [
-                            "type": "image",
-                            "source": [
-                                "type": "base64",
-                                "media_type": "image/jpeg",
-                                "data": base64Image
-                            ]
-                        ],
-                        [
-                            "type": "text",
-                            "text": """
-                            Return a JSON object with ONLY the following fields describing the wine label, inferring details where possible:
-                            {
-                                \"name\": \"string\",
-                                \"color\": \"Red|White|Rosé|Orange|Other\",
-                                \"style\": \"Still|Sparkling|Fortified\",
-                                \"sweetness\": \"Dry|Off-Dry|Sweet|Dessert-Sweet|null\",
-                                \"producer\": \"string|null\",
-                                \"vintage\": number|null,
-                                \"region\": \"string|null\",
-                                \"varietal\": \"string|null\"
-                            }
-                            Do not include any additional text, description, or explanation - only return valid JSON.
-                            """
-                        ]
-                    ]
-                ]
-            ]
-        ]
-
-        request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
-        print("Request body created successfully.")
-
-        // Perform the API request
-        let (data, response) = try await URLSession.shared.data(for: request)
-
-        guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
-            if let httpResponse = response as? HTTPURLResponse {
-                let responseString = String(data: data, encoding: .utf8) ?? "No response body"
-                throw VisionError.apiError("Status code: \(httpResponse.statusCode), Response: \(responseString)")
-            }
-            throw VisionError.invalidResponse
-        }
-
-        print("API response received successfully.")
-
-        // Parse Claude response
-        let claudeResponse = try JSONDecoder().decode(ClaudeResponse.self, from: data)
-        
-        guard let content = claudeResponse.content.first?.text else {
-            throw VisionError.parsingFailed
-        }
-
-        print("Response content extracted: \(content)")
-
-        // Convert the content string to data for JSON parsing
-        guard let jsonData = content.data(using: .utf8) else {
-            throw VisionError.parsingFailed
-        }
-
-        // First parse to our intermediate APIWineResponse
-        let apiResponse = try JSONDecoder().decode(APIWineResponse.self, from: jsonData)
-        
-        // Transform to our RecognizedWineAttributes model
-        let attributes = RecognizedWineAttributes(
-            name: apiResponse.name,
-            color: apiResponse.color,
-            style: apiResponse.style,
-            sweetness: apiResponse.sweetness.map { Set([$0]) } ?? Set(),
-            producer: apiResponse.producer,
-            vintage: apiResponse.vintage,
-            region: apiResponse.region,
-            varietal: apiResponse.varietal
-        )
-        
-        print("Extracted wine attributes: \(attributes)")
-        
-        return attributes
-    }
-
-    enum VisionError: Error, LocalizedError {
-        case missingAPIKey
-        case imageProcessingFailed
-        case parsingFailed
-        case apiError(String)
-        case networkError(Error)
-        case invalidResponse
-        
-        var errorDescription: String? {
-            switch self {
-            case .missingAPIKey:
-                return "Please set your Claude API key in Settings to use AI features."
-            case .imageProcessingFailed:
-                return "Failed to process the image for analysis."
-            case .parsingFailed:
-                return "Failed to parse the wine information from the image."
-            case .apiError(let message):
-                return "API Error: \(message)"
-            case .networkError(let error):
-                return "Network Error: \(error.localizedDescription)"
-            case .invalidResponse:
-                return "Received an invalid response from the API."
-            }
+    var errorDescription: String? {
+        switch self {
+        case .imageUnreadable:
+            return "That photo couldn't be read."
+        case .noWineFound:
+            return "No wine label could be read from that photo. You can fill in the details yourself."
         }
     }
 }
 
-// Helper structures for Claude API response
-private extension VisionService {
-    struct ClaudeResponse: Codable {
-        let content: [Content]
-        let id: String
-        let model: String
-        let role: String
-        let stopReason: String
-        let stopSequence: String?
-        let type: String
-        let usage: Usage
-        
-        struct Content: Codable {
-            let text: String
-            let type: String
+/// Reads a wine label photo into ``RecognizedWineAttributes``, using whichever AI provider the
+/// user selected.
+enum VisionService {
+    /// `jpegData` is the photo as it will be uploaded. See ``ImageProcessing/uploadJPEG(from:)``.
+    static func recognizeWineLabel(jpegData: Data, credentials: AISettings.Credentials,
+                                   timeout: TimeInterval = 60) async throws -> RecognizedWineAttributes {
+        guard !jpegData.isEmpty else { throw LabelScanError.imageUnreadable }
+
+        let output: [String: Any]
+        do {
+            output = try await AIClient.structuredOutput(
+                request(base64Image: jpegData.base64EncodedString(), modelID: credentials.modelID,
+                        timeout: timeout),
+                provider: credentials.provider, apiKey: credentials.apiKey)
+        } catch let error as AIClient.CallError {
+            throw AIRequestError(error, provider: credentials.provider)
         }
-        
-        struct Usage: Codable {
-            let inputTokens: Int
-            let outputTokens: Int
-            
-            enum CodingKeys: String, CodingKey {
-                case inputTokens = "input_tokens"
-                case outputTokens = "output_tokens"
-            }
+        return try attributes(from: output)
+    }
+
+    // MARK: Request construction
+
+    static func request(base64Image: String, modelID: String, timeout: TimeInterval) -> AIStructuredRequest {
+        AIStructuredRequest(
+            modelID: modelID,
+            maxTokens: 1024,
+            systemPrompt: systemPrompt,
+            userText: "Read the wine label in this photo.",
+            image: AIImage(base64: base64Image, mediaType: "image/jpeg"),
+            schema: schema,
+            timeout: timeout)
+    }
+
+    private static let systemPrompt = """
+    You read photos of wine bottle labels and record what they say, for a personal cellar inventory.
+
+    Rules:
+    - name is the wine's name as a person would say it, without the producer or vintage unless \
+    they are part of the name. Set name to null if the photo doesn't show a wine label.
+    - Copy producer, region and vintage from the label. Use null for anything it doesn't show; \
+    don't guess a vintage. A non-vintage wine has a null vintage.
+    - varietal is the grape or blend. If the label doesn't print it, infer it only where the \
+    appellation fixes it (Chablis is Chardonnay); otherwise null.
+    - color, style and sweetness may be inferred from what the wine is. Use null for sweetness \
+    when you can't tell.
+    """
+
+    static let schema = AISchema(
+        name: "record_wine",
+        description: "Record the details read from a wine label.",
+        properties: [
+            "name": ["type": ["string", "null"],
+                     "description": "The wine's name. null if this isn't a wine label."],
+            "producer": ["type": ["string", "null"], "description": "The winery or producer."],
+            "vintage": ["type": ["integer", "null"], "description": "The four-digit vintage year."],
+            "region": ["type": ["string", "null"], "description": "The region or appellation."],
+            "varietal": ["type": ["string", "null"], "description": "The grape variety or blend."],
+            "color": ["type": "string", "enum": WineColor.allCases.map(\.rawValue)],
+            "style": ["type": "string", "enum": WineStyle.allCases.map(\.rawValue)],
+            "sweetness": ["anyOf": [["type": "string", "enum": WineSweetness.allCases.map(\.rawValue)],
+                                    ["type": "null"]]],
+        ],
+        required: ["name", "producer", "vintage", "region", "varietal", "color", "style", "sweetness"])
+
+    // MARK: Reading the answer
+
+    /// Lenient on purpose. One unexpected value ("Rose" for "Rosé", a vintage sent as a string)
+    /// should cost that field, not the whole scan.
+    static func attributes(from output: [String: Any]) throws -> RecognizedWineAttributes {
+        guard let name = text(output["name"]) else { throw LabelScanError.noWineFound }
+        return RecognizedWineAttributes(
+            name: name,
+            color: text(output["color"]).flatMap(WineColor.init(lenient:)) ?? .other,
+            style: text(output["style"]).flatMap(WineStyle.init(lenient:)) ?? .still,
+            sweetness: text(output["sweetness"]).flatMap(WineSweetness.init(lenient:)).map { [$0] } ?? [],
+            producer: text(output["producer"]),
+            vintage: vintage(output["vintage"]),
+            region: text(output["region"]),
+            varietal: text(output["varietal"]))
+    }
+
+    /// A non-blank string, or nil. Also drops the word "null", which models sometimes send in
+    /// place of a JSON null.
+    private static func text(_ value: Any?) -> String? {
+        guard let string = value as? String else { return nil }
+        let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.lowercased() != "null" else { return nil }
+        return trimmed
+    }
+
+    private static func vintage(_ value: Any?) -> Int? {
+        let year: Int?
+        if let number = value as? NSNumber {
+            year = number.intValue
+        } else if let string = value as? String {
+            year = Int(string.trimmingCharacters(in: .whitespaces))
+        } else {
+            year = nil
         }
-        
-        enum CodingKeys: String, CodingKey {
-            case content
-            case id
-            case model
-            case role
-            case stopReason = "stop_reason"
-            case stopSequence = "stop_sequence"
-            case type
-            case usage
-        }
+        guard let year, Wine.plausibleVintages.contains(year) else { return nil }
+        return year
     }
 }
 
-// Helper extension for image optimization
-private extension UIImage {
-    func optimizedForClaude() -> UIImage {
-        let aspectRatio = size.width / size.height
-        var targetSize: CGSize
-        
-        // Determine optimal dimensions based on aspect ratio
-        switch aspectRatio {
-        case 0.9...1.1: // ~1:1
-            targetSize = CGSize(width: 1092, height: 1092)
-        case 0.7...0.8: // ~3:4
-            targetSize = CGSize(width: 951, height: 1268)
-        case 0.6...0.7: // ~2:3
-            targetSize = CGSize(width: 896, height: 1344)
-        case 0.5...0.6: // ~9:16
-            targetSize = CGSize(width: 819, height: 1456)
-        case 0.4...0.5: // ~1:2
-            targetSize = CGSize(width: 784, height: 1568)
-        default:
-            // For other aspect ratios, maintain aspect ratio with max dimension of 1568
-            if aspectRatio > 1 {
-                let width = min(1568.0, size.width)
-                targetSize = CGSize(width: width, height: width / aspectRatio)
-            } else {
-                let height = min(1568.0, size.height)
-                targetSize = CGSize(width: height * aspectRatio, height: height)
-            }
-        }
-        
-        return autoreleasepool {
-            let renderer = UIGraphicsImageRenderer(size: targetSize)
-            return renderer.image { _ in
-                draw(in: CGRect(origin: .zero, size: targetSize))
-            }
-        }
+// MARK: Lenient enum matching
+
+private func normalized(_ value: String) -> String {
+    value.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+        .filter { $0.isLetter }
+}
+
+/// Match a raw value ignoring case, accents and punctuation: "rose" is `.rose`, "off dry" is
+/// `.offDry`.
+private func lenientCase<T: CaseIterable & RawRepresentable>(_ value: String) -> T? where T.RawValue == String {
+    let target = normalized(value)
+    return T.allCases.first { normalized($0.rawValue) == target }
+}
+
+extension WineColor {
+    init?(lenient value: String) {
+        guard let match: WineColor = lenientCase(value) else { return nil }
+        self = match
+    }
+}
+
+extension WineStyle {
+    init?(lenient value: String) {
+        guard let match: WineStyle = lenientCase(value) else { return nil }
+        self = match
+    }
+}
+
+extension WineSweetness {
+    init?(lenient value: String) {
+        guard let match: WineSweetness = lenientCase(value) else { return nil }
+        self = match
     }
 }
