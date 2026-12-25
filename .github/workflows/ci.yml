@@ -41,26 +41,35 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
 
       - name: Build and test
+        timeout-minutes: 30
         run: |
           set -o pipefail
           # No Apple team on CI: sign for the Simulator only. Runs the unit tests and the UI tests.
+          # Parallel testing is off because it runs each target on a clone of the simulator, and a
+          # clone booted mid-run is slow enough here for the UI test runner to time out starting up.
+          # A stuck test is stopped after its time allowance and reported, not left to hang the job.
           xcodebuild test \
             -project GroveWineCellar.xcodeproj \
             -scheme GroveWineCellar \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
             -resultBundlePath TestResults.xcresult \
             -collect-test-diagnostics never \
+            -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 300 \
+            -maximum-test-execution-time-allowance 600 \
             CODE_SIGN_IDENTITY=- \
             DEVELOPMENT_TEAM= \
             2>&1 | tee xcodebuild.log
 
       - name: Report what failed
-        if: failure()
+        # Also on a timeout, which ends the step as cancelled and not as failed.
+        if: failure() || cancelled()
         run: |
           # Compiler errors and failed tests, as one annotation on the run, so the cause is on the
           # summary page and not 4,000 lines into the log.
           [ -f xcodebuild.log ] || exit 0
-          problems=$(grep -E "error:|recorded an issue|Test Case .* failed|\*\* (BUILD|TEST) FAILED" xcodebuild.log \
+          problems=$(grep -E "error:|recorded an issue|Test [Cc]ase .* failed|exceeded execution time|\*\* (BUILD|TEST) FAILED" xcodebuild.log \
             | sed "s|$PWD/||" | awk '!seen[$0]++' | head -40)
           [ -n "$problems" ] || problems=$(tail -n 40 xcodebuild.log)
           {
@@ -77,7 +86,7 @@ jobs:
           '
 
       - name: Upload test results
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: TestResults
