@@ -69,7 +69,9 @@ jobs:
           # Compiler errors and failed tests, as one annotation on the run, so the cause is on the
           # summary page and not 4,000 lines into the log.
           [ -f xcodebuild.log ] || exit 0
-          problems=$(grep -E "error:|recorded an issue|Test [Cc]ase .* failed|exceeded execution time|\*\* (BUILD|TEST) FAILED" xcodebuild.log \
+          # "error:" only where a source location precedes it. The app's own console output is in
+          # this log too, and Core Data alone writes hundreds of lines containing "error:".
+          problems=$(grep -E "\.swift:[0-9]+(:[0-9]+)?: error:|recorded an issue|Test [Cc]ase .* failed|exceeded execution time|Testing failed:|\*\* (BUILD|TEST) FAILED" xcodebuild.log \
             | sed "s|$PWD/||" | awk '!seen[$0]++' | head -40)
           [ -n "$problems" ] || problems=$(tail -n 40 xcodebuild.log)
           {
