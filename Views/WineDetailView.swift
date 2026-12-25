@@ -1,171 +1,238 @@
 import SwiftUI
-import UIKit
-import Foundation
+import SwiftData
 
+/// Everything about one wine, with the actions that change it.
 struct WineDetailView: View {
     let wine: Wine
-    let onUpdate: (Wine) async -> Void
-    @State private var image: UIImage?
-    @State private var showingEditSheet = false
-    @State private var showingDeleteAlert = false
+
+    @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-    
+
+    @State private var image: UIImage?
+    @State private var showingEdit = false
+    @State private var showingPhoto = false
+    @State private var showingDeleteConfirm = false
+    @State private var errorMessage: String?
+    /// Set the moment Delete is confirmed, so the screen stops reading a wine that is going away.
+    @State private var wasDeleted = false
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if let image = image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxHeight: 300)
-                        .frame(maxWidth: .infinity)
+        // A wine deleted here, or on another device while this screen is open, has nothing left
+        // to show, and reading a deleted model's values is an error.
+        if wasDeleted || wine.isDeleted || wine.modelContext == nil {
+            ContentUnavailableView("This Wine Was Deleted", systemImage: "trash")
+        } else {
+            content(wine.record)
+        }
+    }
+
+    private func content(_ record: WineRecord) -> some View {
+        List {
+            header(record)
+
+            Section("Details") {
+                LabeledContent("Color") {
+                    HStack(spacing: 6) {
+                        WineColorDot(color: record.color)
+                        Text(record.color.displayName)
+                    }
                 }
-                
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(wine.name)
-                        .font(.title)
-                        .bold()
-                    
-                    if let producer = wine.producer {
-                        Text(producer)
-                            .font(.title2)
-                    }
-                    
-                    HStack {
-                        Badge(text: wine.color.rawValue, color: colorFor(wine.color))
-                        Badge(text: wine.style.rawValue, color: .gray)
-                    }
-                    
-                    if !wine.sweetness.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Sweetness:")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                            
-                            HStack {
-                                ForEach(Array(wine.sweetness).sorted(by: { $0.rawValue < $1.rawValue }), id: \.self) { sweetness in
-                                    Badge(text: sweetness.rawValue, color: .blue)
-                                }
+                LabeledContent("Style", value: record.style.displayName)
+                if let sweetness = record.sweetness {
+                    LabeledContent("Sweetness", value: sweetness.displayName)
+                }
+                if let vintage = record.vintage {
+                    LabeledContent("Vintage", value: String(vintage))
+                }
+                if let region = record.region {
+                    LabeledContent("Region", value: region)
+                }
+                if let varietal = record.varietal {
+                    LabeledContent("Varietal", value: varietal)
+                }
+            }
+
+            Section("Cellar") {
+                LabeledContent("Bottles", value: String(record.quantity))
+                if let location = record.location {
+                    LabeledContent("Location", value: location)
+                }
+                if let price = record.price {
+                    LabeledContent("Price per Bottle", value: Self.priceText(price))
+                }
+                if let window = record.drinkWindowText {
+                    LabeledContent("Drinking Window") {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(window)
+                            if let status = record.drinkStatus().label {
+                                Text(status)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
                             }
                         }
                     }
                 }
-                .padding(.horizontal)
-                
-                Divider()
-                
-                VStack(alignment: .leading, spacing: 12) {
-                    if let vintage = wine.vintage {
-                        DetailRow(label: "Vintage", value: String(vintage))
-                    }
-                    DetailRow(label: "Region", value: wine.region)
-                    DetailRow(label: "Varietal", value: wine.varietal)
-                }
-                .padding(.horizontal)
-                
-                if let notes = wine.notes, !notes.isEmpty {
-                    Divider()
-                    
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Notes")
-                            .font(.headline)
-                        
-                        Text(notes)
-                            .padding(.top, 4)
-                    }
-                    .padding(.horizontal)
-                }
-                
-                Spacer()
-                
-                VStack(spacing: 16) {
-                    Button(action: {
-                        Task {
-                            var updatedWine = wine
-                            updatedWine.isArchived.toggle()
-                            await onUpdate(updatedWine)
-                            dismiss()
-                        }
-                    }) {
-                        HStack {
-                            Image(systemName: wine.isArchived ? "archivebox.circle.fill" : "archivebox")
-                            Text(wine.isArchived ? "Unarchive Wine" : "Archive Wine")
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Color.orange.opacity(0.1))
-                        .foregroundColor(.orange)
-                        .cornerRadius(10)
-                    }
-                    
-                    Button(role: .destructive) {
-                        showingDeleteAlert = true
-                    } label: {
-                        HStack {
-                            Image(systemName: "trash")
-                            Text("Delete Wine")
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Color.red.opacity(0.1))
-                        .foregroundColor(.red)
-                        .cornerRadius(10)
+                LabeledContent("Rating") {
+                    RatingView(rating: record.rating) { newRating in
+                        wine.rating = newRating
+                        save()
                     }
                 }
-                .padding()
+                LabeledContent("Added", value: record.dateAdded.formatted(date: .abbreviated, time: .omitted))
+                if let finished = record.consumedDate {
+                    LabeledContent("Finished", value: finished.formatted(date: .abbreviated, time: .omitted))
+                }
             }
+
+            if let notes = record.notes {
+                Section("Notes") {
+                    Text(notes)
+                        .textSelection(.enabled)
+                }
+            }
+
+            actions(record)
         }
+        .navigationTitle(record.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button("Edit") {
-                    showingEditSheet = true
-                }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Edit") { showingEdit = true }
             }
         }
-        .sheet(isPresented: $showingEditSheet) {
-            NavigationView {
-                WineFormView(
-                    onSave: { updatedWine in
-                        Task {
-                            await onUpdate(updatedWine)
-                            showingEditSheet = false
-                        }
-                    },
-                    wine: wine
-                )
+        .task(id: wine.photo?.uuid) {
+            image = wine.photo.flatMap { UIImage(data: $0.imageData) }
+        }
+        .sheet(isPresented: $showingEdit) {
+            NavigationStack {
+                WineFormView(wine: wine)
             }
         }
-        .alert("Delete Wine", isPresented: $showingDeleteAlert) {
-            Button("Delete", role: .destructive) {
-                Task {
-                    await onUpdate(wine.deleteFlag())
-                    dismiss()
-                }
+        .fullScreenCover(isPresented: $showingPhoto) {
+            if let image {
+                PhotoViewer(image: image)
             }
+        }
+        .confirmationDialog("Delete \u{201C}\(record.name)\u{201D}?", isPresented: $showingDeleteConfirm,
+                            titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { delete() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Are you sure you want to delete this wine? This action cannot be undone.")
+            Text("This removes the wine and its photo. It can\u{2019}t be undone.")
         }
-        .onAppear {
-            if let imagePath = wine.imagePath {
-                image = ImageStorageService.shared.loadImage(fromPath: imagePath)
+        .alert("Something Went Wrong", isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
+
+    // MARK: Sections
+
+    private func header(_ record: WineRecord) -> some View {
+        Section {
+            VStack(spacing: 12) {
+                if let image {
+                    Button {
+                        showingPhoto = true
+                    } label: {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(maxHeight: 280)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Label photo")
+                    .accessibilityHint("Shows the photo full screen")
+                }
+
+                VStack(spacing: 4) {
+                    Text(record.name)
+                        .font(.title2.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                    if let producer = record.producer {
+                        Text(producer)
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    if record.isArchived {
+                        Text("Finished")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets())
+    }
+
+    private func actions(_ record: WineRecord) -> some View {
+        Section {
+            if !record.isArchived, record.quantity > 0 {
+                Button {
+                    wine.change { $0.drinkBottle() }
+                    save()
+                } label: {
+                    Label("Drank a Bottle", systemImage: "wineglass")
+                }
+            }
+
+            Button {
+                wine.change { record.isArchived ? $0.restore() : $0.archive() }
+                save()
+            } label: {
+                if record.isArchived {
+                    Label("Move Back to Cellar", systemImage: "arrow.uturn.backward")
+                } else {
+                    Label("Move to Finished", systemImage: "archivebox")
+                }
+            }
+
+            Button(role: .destructive) {
+                showingDeleteConfirm = true
+            } label: {
+                Label("Delete Wine", systemImage: "trash")
+            }
+        } footer: {
+            if !record.isArchived, record.quantity == 1 {
+                Text("Drinking the last bottle moves this wine to Finished.")
             }
         }
     }
-    
-    private func colorFor(_ color: WineColor) -> Color {
-        switch color {
-        case .red:
-            return .red
-        case .white:
-            return .yellow
-        case .rose:
-            return .pink
-        case .orange:
-            return .orange
-        case .other:
-            return .gray
+
+    // MARK: Actions
+
+    private func delete() {
+        let context = modelContext
+        wasDeleted = true
+        dismiss()
+        context.delete(wine)
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            AppLog.error(.data, "A wine couldn't be deleted", error)
         }
+    }
+
+    private func save() {
+        do {
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            AppLog.error(.data, "A cellar change failed", error)
+            errorMessage = "Your change couldn\u{2019}t be saved. \(error.localizedDescription)"
+        }
+    }
+
+    static func priceText(_ price: Double) -> String {
+        price.formatted(.currency(code: Locale.current.currency?.identifier ?? "USD"))
     }
 }

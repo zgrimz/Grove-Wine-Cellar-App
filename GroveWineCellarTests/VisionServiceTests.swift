@@ -16,16 +16,25 @@ struct VisionServiceTests {
         #expect(attributes.varietal == "Chardonnay")
         #expect(attributes.color == .white)
         #expect(attributes.style == .still)
-        #expect(attributes.sweetness == [.dry])
+        #expect(attributes.sweetness == .dry)
+    }
+
+    @Test func matchesTheStoredTokensToo() throws {
+        let attributes = try VisionService.attributes(from: [
+            "name": "Token Wine", "color": "rose", "style": "fortified", "sweetness": "off_dry",
+        ])
+        #expect(attributes.color == .rose)
+        #expect(attributes.style == .fortified)
+        #expect(attributes.sweetness == .offDry)
     }
 
     @Test func matchesEnumValuesWithoutAccentsOrCase() throws {
         let attributes = try VisionService.attributes(from: [
-            "name": "Summer Pink", "color": "rose", "style": "SPARKLING", "sweetness": "off dry",
+            "name": "Summer Pink", "color": "Rosé", "style": "SPARKLING", "sweetness": "off dry",
         ])
         #expect(attributes.color == .rose)
         #expect(attributes.style == .sparkling)
-        #expect(attributes.sweetness == [.offDry])
+        #expect(attributes.sweetness == .offDry)
     }
 
     @Test func anUnknownValueCostsOnlyThatField() throws {
@@ -36,7 +45,7 @@ struct VisionServiceTests {
         #expect(attributes.name == "Odd One")
         #expect(attributes.color == .other)
         #expect(attributes.style == .still)
-        #expect(attributes.sweetness == [])
+        #expect(attributes.sweetness == nil)
         #expect(attributes.producer == nil)
         #expect(attributes.region == nil)
         #expect(attributes.varietal == nil)

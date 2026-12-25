@@ -18,7 +18,7 @@ enum LabelScanError: LocalizedError, Equatable {
 /// Reads a wine label photo into ``RecognizedWineAttributes``, using whichever AI provider the
 /// user selected.
 enum VisionService {
-    /// `jpegData` is the photo as it will be uploaded. See ``ImageProcessing/uploadJPEG(from:)``.
+    /// `jpegData` is the photo as it will be uploaded. See ``ImageProcessing/process(_:)``.
     static func recognizeWineLabel(jpegData: Data, credentials: AISettings.Credentials,
                                    timeout: TimeInterval = 60) async throws -> RecognizedWineAttributes {
         guard !jpegData.isEmpty else { throw LabelScanError.imageUnreadable }
@@ -89,7 +89,7 @@ enum VisionService {
             name: name,
             color: text(output["color"]).flatMap(WineColor.init(lenient:)) ?? .other,
             style: text(output["style"]).flatMap(WineStyle.init(lenient:)) ?? .still,
-            sweetness: text(output["sweetness"]).flatMap(WineSweetness.init(lenient:)).map { [$0] } ?? [],
+            sweetness: text(output["sweetness"]).flatMap(WineSweetness.init(lenient:)),
             producer: text(output["producer"]),
             vintage: vintage(output["vintage"]),
             region: text(output["region"]),
@@ -114,7 +114,7 @@ enum VisionService {
         } else {
             year = nil
         }
-        guard let year, Wine.plausibleVintages.contains(year) else { return nil }
+        guard let year, WineYear.plausibleVintages.contains(year) else { return nil }
         return year
     }
 }
@@ -126,30 +126,31 @@ private func normalized(_ value: String) -> String {
         .filter { $0.isLetter }
 }
 
-/// Match a raw value ignoring case, accents and punctuation: "rose" is `.rose`, "off dry" is
-/// `.offDry`.
-private func lenientCase<T: CaseIterable & RawRepresentable>(_ value: String) -> T? where T.RawValue == String {
+/// Match a value against each case's names, ignoring case, accents and punctuation: "Rose" and
+/// "rosé" are `.rose`, "off dry" is `.offDry`.
+private func lenientMatch<T: CaseIterable>(_ value: String, names: (T) -> [String]) -> T? {
     let target = normalized(value)
-    return T.allCases.first { normalized($0.rawValue) == target }
+    guard !target.isEmpty else { return nil }
+    return T.allCases.first { names($0).contains { normalized($0) == target } }
 }
 
 extension WineColor {
     init?(lenient value: String) {
-        guard let match: WineColor = lenientCase(value) else { return nil }
+        guard let match: WineColor = lenientMatch(value, names: { [$0.rawValue, $0.displayName] }) else { return nil }
         self = match
     }
 }
 
 extension WineStyle {
     init?(lenient value: String) {
-        guard let match: WineStyle = lenientCase(value) else { return nil }
+        guard let match: WineStyle = lenientMatch(value, names: { [$0.rawValue, $0.displayName] }) else { return nil }
         self = match
     }
 }
 
 extension WineSweetness {
     init?(lenient value: String) {
-        guard let match: WineSweetness = lenientCase(value) else { return nil }
+        guard let match: WineSweetness = lenientMatch(value, names: { [$0.rawValue, $0.displayName] }) else { return nil }
         self = match
     }
 }

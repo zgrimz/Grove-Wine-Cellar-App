@@ -1,9 +1,15 @@
 import SwiftUI
+import SwiftData
+import CoreTransferable
+import UniformTypeIdentifiers
 
-/// App settings: the optional AI features, their provider, key and models.
+/// App settings: iCloud sync, the optional AI features, export, and about.
 struct SettingsView: View {
-    @Environment(\.dismiss) private var dismiss
     @Bindable private var settings = AISettings.shared
+
+    @Environment(\.cloudStoreState) private var cloudStoreState
+    @AppStorage(CellarStore.iCloudSyncKey) private var iCloudSyncEnabled = false
+    @Query(sort: \Wine.dateAdded, order: .reverse) private var wines: [Wine]
 
     @State private var showingAIConsent = false
     @State private var showingCredentialDeleteConfirm = false
@@ -16,47 +22,114 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                aiFeaturesSection
-                aiConfigurationSections
-                credentialsSection
-                aboutSection
+        Form {
+            iCloudSection
+            aiFeaturesSection
+            aiConfigurationSections
+            credentialsSection
+            exportSection
+            aboutSection
+        }
+        .navigationTitle("Settings")
+        // Keyed so it re-runs when AI is switched on, the provider changes, or the key field
+        // goes between empty and non-empty, not on every keystroke. Pick a provider, paste a
+        // key, and the real model list arrives behind the picker.
+        .task(id: "\(settings.isEnabled)|\(settings.provider.rawValue)|\(settings.hasAPIKey)") {
+            guard settings.isEnabled else { return }
+            await refreshModels(force: false)
+            adoptPreferredModels()
+        }
+        .alert("Turn On AI Features?", isPresented: $showingAIConsent) {
+            Button("Turn On") {
+                settings.isEnabled = true
+                UserDefaults.standard.set(Date(), forKey: AISettings.disclosureAcknowledgedDateKey)
             }
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("AI features send your data to your chosen provider (Anthropic or OpenAI) using your own API key: the label photos you scan, and for pairings the wines in your cellar with your notes on them. Your provider\u{2019}s terms apply.\n\nEntering a key or switching providers may send that provider\u{2019}s key to load available models. Grove Wine Cellar never receives any of it.")
+        }
+        .confirmationDialog("Delete API Keys?", isPresented: $showingCredentialDeleteConfirm,
+                            titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                settings.deleteAllCredentials()
+                modelRefresh = .idle
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Deletes \(credentialDeleteSubject) from this device and resets your model choices. To revoke these keys, delete them in your provider account too.")
+        }
+    }
+
+    // MARK: iCloud
+
+    /// Whether this device is signed in to iCloud (needed for sync to actually move data).
+    private var signedInToICloud: Bool { FileManager.default.ubiquityIdentityToken != nil }
+
+    private var syncStatus: (text: String, icon: String, color: Color) {
+        if !cloudStoreState.isCloudKit {
+            return ("Local only", "icloud.slash", .secondary)
+        } else if !signedInToICloud {
+            return ("Not signed in to iCloud", "exclamationmark.icloud", .orange)
+        } else {
+            return ("Syncing via iCloud", "checkmark.icloud", .green)
+        }
+    }
+
+    private var iCloudSection: some View {
+        Section {
+            Toggle("Sync with iCloud", isOn: $iCloudSyncEnabled)
+            LabeledContent("Status") {
+                Label(syncStatus.text, systemImage: syncStatus.icon)
+                    .foregroundStyle(syncStatus.color)
+                    .labelStyle(.titleAndIcon)
+            }
+            // The store is opened once, at launch, so the switch takes effect on the next one.
+            if iCloudSyncEnabled != cloudStoreState.isCloudKit, !didFallBack {
+                Label("Restart the app to apply this change.", systemImage: "arrow.clockwise")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+            }
+            if case .fellBack(let failure) = cloudStoreState {
+                DisclosureGroup("Sync Couldn\u{2019}t Start") {
+                    Text("iCloud sync is on, but the synced store couldn\u{2019}t be opened, so your cellar is being kept on this device only. Check that this device is signed in to iCloud, then restart the app.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Text(failure.deviceOnlyDescription)
+                        .font(.footnote.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
                 }
             }
-            // Keyed so it re-runs when AI is switched on, the provider changes, or the key field
-            // goes between empty and non-empty, not on every keystroke. Pick a provider, paste a
-            // key, and the real model list arrives behind the picker.
-            .task(id: "\(settings.isEnabled)|\(settings.provider.rawValue)|\(settings.hasAPIKey)") {
-                guard settings.isEnabled else { return }
-                await refreshModels(force: false)
-                adoptPreferredModels()
-            }
-            .alert("Turn On AI Features?", isPresented: $showingAIConsent) {
-                Button("Turn On") {
-                    settings.isEnabled = true
-                    UserDefaults.standard.set(Date(), forKey: AISettings.disclosureAcknowledgedDateKey)
+        } header: {
+            Text("iCloud Sync")
+        } footer: {
+            Text("Sync your wines and their photos across devices using the same iCloud account. Restart the app to apply changes. Turning sync off keeps existing iCloud data. AI settings stay on this device.")
+        }
+    }
+
+    private var didFallBack: Bool {
+        if case .fellBack = cloudStoreState { return true }
+        return false
+    }
+
+    // MARK: Export
+
+    private var exportSection: some View {
+        Section {
+            // A note in place of the button, because a disabled row still reads as tappable.
+            if wines.isEmpty {
+                Text("Your cellar has no wines to export yet.")
+                    .foregroundStyle(.secondary)
+            } else {
+                ShareLink(item: CellarCSVFile(records: wines.map(\.record)),
+                          preview: SharePreview(CellarExport.fileName)) {
+                    Label("Export Cellar as CSV", systemImage: "square.and.arrow.up")
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("AI features send your data to your chosen provider (Anthropic or OpenAI) using your own API key: the label photos you scan, and for pairings the wines in your cellar with your notes on them. Your provider’s terms apply.\n\nEntering a key or switching providers may send that provider’s key to load available models. Grove Wine Cellar never receives any of it.")
             }
-            .confirmationDialog("Delete API Keys?", isPresented: $showingCredentialDeleteConfirm,
-                                titleVisibility: .visible) {
-                Button("Delete", role: .destructive) {
-                    settings.deleteAllCredentials()
-                    modelRefresh = .idle
-                }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Deletes \(credentialDeleteSubject) from this device and resets your model choices. To revoke these keys, delete them in your provider account too.")
-            }
+        } header: {
+            Text("Export")
+        } footer: {
+            Text("A spreadsheet of every wine on record, finished ones included. Photos aren\u{2019}t exported.")
         }
     }
 
@@ -163,9 +236,20 @@ struct SettingsView: View {
         }
     }
 
+    /// The published copy of `docs/privacy-policy.md`. App Store Connect lists the policy too, so
+    /// a new address needs changing there as well.
+    private static let privacyPolicyURL =
+        URL(string: "https://github.com/zgrimz/Grove-Wine-Cellar-App/blob/main/docs/privacy-policy.md")!
+
     private var aboutSection: some View {
         Section("About") {
             LabeledContent("Version", value: Self.appVersion)
+            Link(destination: Self.privacyPolicyURL) {
+                LabeledContent("Privacy Policy") {
+                    Image(systemName: "arrow.up.right")
+                        .font(.footnote.weight(.semibold))
+                }
+            }
         }
     }
 
@@ -290,6 +374,14 @@ private struct AIModelPicker: View {
     }
 }
 
-#Preview {
-    SettingsView()
+/// The cellar as a file the share sheet can hand to Files, Mail or a spreadsheet app.
+struct CellarCSVFile: Transferable {
+    let records: [WineRecord]
+
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(exportedContentType: .commaSeparatedText) { file in
+            CellarExport.fileData(file.records)
+        }
+        .suggestedFileName(CellarExport.fileName)
+    }
 }

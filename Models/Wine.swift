@@ -1,90 +1,132 @@
 import Foundation
+import SwiftData
 
-struct Wine: Identifiable, Codable {
-    let id: UUID
-    var name: String
-    var color: WineColor
-    var style: WineStyle
-    var sweetness: Set<WineSweetness>
+/// A wine in the user's cellar, as stored.
+///
+/// Persisted with SwiftData, and mirrored to iCloud when the user turns sync on. CloudKit sets the
+/// shape: every attribute is optional or has a default, nothing is unique, and the relationship is
+/// optional with an inverse. The defaults are placeholders; `init` sets real values.
+///
+/// The rules about a wine live on its value-type twin, ``WineRecord``. Read `record` to apply them
+/// and `update(from:)` to store the result.
+@Model
+final class Wine {
+    /// Stable identity, separate from SwiftData's `persistentModelID`. Not `.unique`: CloudKit
+    /// forbids unique constraints.
+    var uuid: UUID = UUID()
+
+    var name: String = ""
     var producer: String?
     var vintage: Int?
     var region: String?
     var varietal: String?
     var notes: String?
-    var imagePath: String?
-    var dateAdded: Date
-    var isArchived: Bool 
-    var markedForDeletion: Bool = false
-    
-    init(
-        id: UUID = UUID(),
-        name: String,
-        color: WineColor,
-        style: WineStyle,
-        sweetness: Set<WineSweetness> = [],
-        producer: String? = nil,
-        vintage: Int? = nil,
-        region: String? = nil,
-        varietal: String? = nil,
-        notes: String? = nil,
-        imagePath: String? = nil,
-        dateAdded: Date = Date(),
-        isArchived: Bool = false,
-        markedForDeletion: Bool = false
-    ) {
-        self.id = id
-        self.name = name
-        self.color = color
-        self.style = style
-        self.sweetness = sweetness
-        self.producer = producer
-        self.vintage = vintage
-        self.region = region
-        self.varietal = varietal
-        self.notes = notes
-        self.imagePath = imagePath
-        self.dateAdded = dateAdded
-        self.isArchived = isArchived
-        self.markedForDeletion = markedForDeletion
+
+    // Stored as the enums' raw tokens rather than as the enums, so a token this build doesn't
+    // know, written by a newer build on another device, reads as a fallback instead of failing to
+    // load the row. See `WineColor.stored(_:)`.
+    var colorToken: String = WineColor.red.rawValue
+    var styleToken: String = WineStyle.still.rawValue
+    var sweetnessToken: String?
+
+    var quantity: Int = 1
+    var location: String?
+    var price: Double?
+    var drinkFrom: Int?
+    var drinkUntil: Int?
+    var rating: Int?
+
+    var dateAdded: Date = Date()
+    var isArchived: Bool = false
+    var consumedDate: Date?
+
+    /// The label photo. Owned by the wine: deleting the wine deletes it.
+    @Relationship(deleteRule: .cascade, inverse: \WinePhoto.wine)
+    var photo: WinePhoto?
+
+    init(_ record: WineRecord) {
+        uuid = record.id
+        dateAdded = record.dateAdded
+        update(from: record)
+    }
+
+    /// This wine as plain values.
+    var record: WineRecord {
+        WineRecord(
+            id: uuid,
+            name: name,
+            producer: producer,
+            vintage: vintage,
+            region: region,
+            varietal: varietal,
+            color: WineColor.stored(colorToken),
+            style: WineStyle.stored(styleToken),
+            sweetness: WineSweetness.stored(sweetnessToken),
+            notes: notes,
+            quantity: quantity,
+            location: location,
+            price: price,
+            drinkFrom: drinkFrom,
+            drinkUntil: drinkUntil,
+            rating: rating,
+            dateAdded: dateAdded,
+            isArchived: isArchived,
+            consumedDate: consumedDate)
+    }
+
+    /// Store `record`'s values. Identity and the date added are fixed when the wine is created.
+    func update(from record: WineRecord) {
+        name = record.name
+        producer = record.producer
+        vintage = record.vintage
+        region = record.region
+        varietal = record.varietal
+        notes = record.notes
+        colorToken = record.color.rawValue
+        styleToken = record.style.rawValue
+        sweetnessToken = record.sweetness?.rawValue
+        quantity = record.quantity
+        location = record.location
+        price = record.price
+        drinkFrom = record.drinkFrom
+        drinkUntil = record.drinkUntil
+        rating = record.rating
+        isArchived = record.isArchived
+        consumedDate = record.consumedDate
+    }
+
+    /// Change the wine through one of ``WineRecord``'s rules: `wine.change { $0.drinkBottle() }`.
+    func change(_ edit: (inout WineRecord) -> Void) {
+        var edited = record
+        edit(&edited)
+        update(from: edited)
     }
 }
 
-extension Wine {
-    func deleteFlag() -> Wine {
-        var copy = self
-        copy.isArchived = true
-        copy.markedForDeletion = true
-        return copy
-    }
-}
+/// A wine's label photo.
+///
+/// Stored resized and compressed (see ``ImageProcessing``), never at the camera's full resolution.
+/// The large `imageData` is kept in external storage, so it stays out of the main store file and
+/// syncs as a CloudKit asset. The small `thumbnailData` is kept inline for cheap list rows.
+///
+/// A photo is never edited in place. Replacing a wine's photo creates a new `WinePhoto` with a new
+/// `uuid`, which is what lets ``ThumbnailCache`` key decoded thumbnails by it.
+@Model
+final class WinePhoto {
+    var uuid: UUID = UUID()
 
-// MARK: Vintage
+    @Attribute(.externalStorage) var imageData: Data = Data()
 
-extension Wine {
-    /// Years accepted as a vintage: old enough for any bottle still in a cellar, and no later than
-    /// next year, which allows for a clock or a calendar that is slightly off.
-    static var plausibleVintages: ClosedRange<Int> {
-        1700...(Calendar.current.component(.year, from: Date()) + 1)
-    }
+    /// A small JPEG for list rows. Anything that draws the photo large uses `imageData`.
+    var thumbnailData: Data = Data()
 
-    enum VintageError: LocalizedError, Equatable {
-        case invalid(String)
+    var addedAt: Date = Date()
 
-        var errorDescription: String? {
-            switch self {
-            case .invalid(let text):
-                return "\u{201C}\(text)\u{201D} isn't a vintage year. Enter four digits, such as 2019, or leave it blank."
-            }
-        }
-    }
+    /// Inverse of `Wine.photo`.
+    var wine: Wine?
 
-    /// The vintage typed into the form: nil when blank, a year when plausible, an error otherwise.
-    static func parseVintage(_ input: String) throws -> Int? {
-        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        guard let year = Int(trimmed), plausibleVintages.contains(year) else {
-            throw VintageError.invalid(trimmed)
-        }
-        return year
+    init(imageData: Data, thumbnailData: Data) {
+        self.imageData = imageData
+        self.thumbnailData = thumbnailData
     }
 }

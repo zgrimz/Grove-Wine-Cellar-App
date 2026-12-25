@@ -1,147 +1,136 @@
 import SwiftUI
-import UIKit
-import Foundation
+import SwiftData
+import PhotosUI
 
+/// The form that adds a wine, or edits one.
 struct WineFormView: View {
     @Environment(\.dismiss) private var dismiss
-    // A StateObject, so the form's contents survive the parent view being rebuilt.
-    @StateObject private var viewModel: WineFormViewModel
-    @State private var showingImageOptions = false
-    @State private var showingError = false
-    @State private var errorMessage = ""
-    @State private var showingSweetnessSelection = false
+    @Environment(\.modelContext) private var modelContext
 
-    init(onSave: @escaping (Wine) async -> Void, wine: Wine? = nil) {
-        _viewModel = StateObject(wrappedValue: WineFormViewModel(onSave: onSave, wine: wine))
+    @State private var model: WineFormModel
+
+    @State private var showingPhotoOptions = false
+    @State private var showingCamera = false
+    @State private var showingLibrary = false
+    @State private var pickedItem: PhotosPickerItem?
+    @State private var showingDiscardConfirm = false
+    @State private var errorMessage: String?
+
+    /// - Parameter wine: The wine to edit, or nil to add a new one.
+    init(wine: Wine? = nil) {
+        _model = State(initialValue: WineFormModel(wine: wine))
     }
 
     var body: some View {
+        @Bindable var model = model
         Form {
-            Section {
-                Button {
-                    showingImageOptions = true
-                } label: {
-                    HStack {
-                        Spacer()
-                        if let image = viewModel.image {
-                            Image(uiImage: image)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(height: 200)
-                        } else {
-                            Image(systemName: "camera")
-                                .font(.system(size: 40))
-                                .foregroundColor(.gray)
-                                .frame(height: 200)
-                        }
-                        Spacer()
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(viewModel.image == nil ? "Add photo" : "Change photo")
-            } header: {
-                Text("Photo")
-            } footer: {
-                if viewModel.canScanLabels {
-                    Text(viewModel.isEditMode
-                         ? "A new photo of the label fills in any details that are blank."
-                         : "Take a photo of the label to fill in the details.")
-                } else {
-                    Text("Turn on AI features in Settings to fill in the details from a photo of the label.")
-                }
-            }
+            photoSection
 
-            Section(header: Text("Wine Details")) {
-                TextField("Name", text: $viewModel.name)
-                Picker("Color", selection: $viewModel.color) {
-                    ForEach(WineColor.allCases, id: \.self) { color in
-                        Text(color.rawValue).tag(color)
-                    }
-                }
-                Picker("Style", selection: $viewModel.style) {
-                    ForEach(WineStyle.allCases, id: \.self) { style in
-                        Text(style.rawValue).tag(style)
-                    }
-                }
-
-                Button(action: {
-                    showingSweetnessSelection = true
-                }) {
-                    HStack {
-                        Text("Sweetness")
-                        Spacer()
-                        Text(sweetnessDisplayText)
-                            .foregroundColor(.gray)
-                    }
-                }
-            }
-
-            Section(header: Text("Additional Details")) {
-                TextField("Producer", text: $viewModel.producer)
-                TextField("Vintage", text: $viewModel.vintage)
+            Section("Wine") {
+                TextField("Name", text: $model.draft.name)
+                TextField("Producer", text: $model.draft.producer)
+                TextField("Vintage", text: $model.draft.vintage)
                     .keyboardType(.numberPad)
-                TextField("Region", text: $viewModel.region)
-                TextField("Varietal", text: $viewModel.varietal)
+                Picker("Color", selection: $model.draft.color) {
+                    ForEach(WineColor.allCases) { color in
+                        Text(color.displayName).tag(color)
+                    }
+                }
+                Picker("Style", selection: $model.draft.style) {
+                    ForEach(WineStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                Picker("Sweetness", selection: $model.draft.sweetness) {
+                    Text("Not Set").tag(WineSweetness?.none)
+                    ForEach(WineSweetness.allCases) { sweetness in
+                        Text(sweetness.displayName).tag(WineSweetness?.some(sweetness))
+                    }
+                }
+                TextField("Region", text: $model.draft.region)
+                TextField("Varietal", text: $model.draft.varietal)
             }
 
-            Section(header: Text("Notes")) {
-                TextEditor(text: $viewModel.notes)
+            Section {
+                Stepper(value: $model.draft.quantity, in: WineRecord.quantityRange) {
+                    LabeledContent("Bottles", value: String(model.draft.quantity))
+                }
+                TextField("Location", text: $model.draft.location)
+                TextField("Price per Bottle", text: $model.draft.price)
+                    .keyboardType(.decimalPad)
+                TextField("Drink From (Year)", text: $model.draft.drinkFrom)
+                    .keyboardType(.numberPad)
+                TextField("Drink By (Year)", text: $model.draft.drinkUntil)
+                    .keyboardType(.numberPad)
+                LabeledContent("Rating") {
+                    RatingView(rating: model.draft.rating) { model.draft.rating = $0 }
+                }
+            } header: {
+                Text("Cellar")
+            } footer: {
+                Text("Location is wherever you keep it: a rack, a bin, a shelf.")
+            }
+
+            Section("Notes") {
+                TextEditor(text: $model.draft.notes)
                     .frame(minHeight: 100)
+                    .accessibilityLabel("Notes")
             }
         }
         // Nothing typed during a scan survives it, so the form waits for the scan.
-        .disabled(viewModel.isProcessing)
-        .navigationTitle(viewModel.isEditMode ? "Edit Wine" : "Add Wine")
+        .disabled(model.isScanning)
+        .scrollDismissesKeyboard(.interactively)
+        .navigationTitle(model.isEditing ? "Edit Wine" : "Add Wine")
         .navigationBarTitleDisplayMode(.inline)
+        // A swipe down can't throw away an edit; Cancel asks first.
+        .interactiveDismissDisabled(model.hasChanges)
         .toolbar {
-            ToolbarItem(placement: .navigationBarLeading) {
+            ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") {
-                    dismiss()
+                    if model.hasChanges { showingDiscardConfirm = true } else { dismiss() }
                 }
             }
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button("Save") {
-                    save()
-                }
-                .disabled(!viewModel.canSave)
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") { save() }
+                    .disabled(!model.canSave)
             }
         }
         // Full screen: in a sheet the camera is letterboxed and its controls are cut off.
-        .fullScreenCover(isPresented: $viewModel.showingCamera) {
-            ImagePicker(sourceType: .camera, onPick: photoPicked)
+        .fullScreenCover(isPresented: $showingCamera) {
+            ImagePicker(sourceType: .camera, onPick: attach)
                 .ignoresSafeArea()
         }
-        .sheet(isPresented: $viewModel.showingImagePicker) {
-            ImagePicker(sourceType: .photoLibrary, onPick: photoPicked)
+        .photosPicker(isPresented: $showingLibrary, selection: $pickedItem, matching: .images)
+        .onChange(of: pickedItem) { _, item in
+            guard let item else { return }
+            pickedItem = nil
+            Task { await load(item) }
         }
-        .sheet(isPresented: $showingSweetnessSelection) {
-            SweetnessSelectionView(selectedSweetness: $viewModel.sweetness)
-        }
-        .confirmationDialog("Photo", isPresented: $showingImageOptions, titleVisibility: .hidden) {
+        .confirmationDialog("Photo", isPresented: $showingPhotoOptions, titleVisibility: .hidden) {
             if ImagePicker.isCameraAvailable {
-                Button("Take Photo") {
-                    viewModel.showingCamera = true
-                }
+                Button("Take Photo") { showingCamera = true }
             }
-            Button("Choose from Library") {
-                viewModel.showingImagePicker = true
-            }
-            if viewModel.image != nil {
-                Button("Remove Photo", role: .destructive) {
-                    viewModel.image = nil
-                }
+            Button("Choose from Library") { showingLibrary = true }
+            if model.displayedImage != nil {
+                Button("Remove Photo", role: .destructive) { model.removePhoto() }
             }
             Button("Cancel", role: .cancel) {}
         }
-        .alert("Error", isPresented: $showingError) {
-            Button("OK", role: .cancel) { }
+        .confirmationDialog("Discard Changes?", isPresented: $showingDiscardConfirm, titleVisibility: .visible) {
+            Button("Discard Changes", role: .destructive) { dismiss() }
+            Button("Keep Editing", role: .cancel) {}
+        }
+        .alert("Check the Details", isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
         } message: {
-            Text(errorMessage)
+            Text(errorMessage ?? "")
         }
         .overlay {
-            if viewModel.isProcessing {
-                ProgressView("Reading label…")
+            if model.isScanning {
+                ProgressView("Reading label\u{2026}")
                     .padding()
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                     .shadow(radius: 4)
@@ -149,39 +138,76 @@ struct WineFormView: View {
         }
     }
 
-    private var sweetnessDisplayText: String {
-        if viewModel.sweetness.isEmpty {
-            return "None"
-        }
-        return viewModel.sweetness
-            .map { $0.rawValue }
-            .sorted()
-            .joined(separator: ", ")
-    }
-
-    /// Runs only for a photo the user just took or chose, never when a picker is cancelled.
-    private func photoPicked(_ image: UIImage) {
-        viewModel.image = image
-        Task {
-            do {
-                try await viewModel.scanLabel(in: image)
-            } catch {
-                // The photo is attached either way. Only the reading failed.
-                errorMessage = error.localizedDescription
-                showingError = true
+    private var photoSection: some View {
+        Section {
+            Button {
+                showingPhotoOptions = true
+            } label: {
+                HStack {
+                    Spacer()
+                    if let image = model.displayedImage {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(height: 200)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    } else {
+                        VStack(spacing: 8) {
+                            Image(systemName: "camera")
+                                .font(.system(size: 36))
+                            Text("Add Photo")
+                                .font(.subheadline)
+                        }
+                        .foregroundStyle(.secondary)
+                        .frame(height: 120)
+                    }
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(model.displayedImage == nil ? "Add photo" : "Change photo")
+        } header: {
+            Text("Photo")
+        } footer: {
+            if model.canScanLabels {
+                Text(model.isEditing
+                     ? "A new photo of the label fills in any details that are blank."
+                     : "Take a photo of the label to fill in the details.")
+            } else {
+                Text("Turn on AI features in Settings to fill in the details from a photo of the label.")
             }
         }
+    }
+
+    // MARK: Actions
+
+    /// Runs only for a photo the user just took or chose, never when a picker is cancelled.
+    private func attach(_ image: UIImage) {
+        Task {
+            do {
+                try await model.attachPhoto(image)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func load(_ item: PhotosPickerItem) async {
+        guard let data = try? await item.loadTransferable(type: Data.self),
+              let image = UIImage(data: data) else {
+            errorMessage = LabelScanError.imageUnreadable.localizedDescription
+            return
+        }
+        attach(image)
     }
 
     private func save() {
-        Task {
-            do {
-                try await viewModel.save()
-                dismiss()
-            } catch {
-                errorMessage = error.localizedDescription
-                showingError = true
-            }
+        do {
+            try model.save(in: modelContext)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 }

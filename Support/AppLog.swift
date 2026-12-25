@@ -28,10 +28,15 @@ enum AppLog {
         logger(category).error("\(message, privacy: .public)")
     }
 
-    /// Logs the error's type and code only. A localized description can carry a URL or a path.
+    /// Logs the error's domain and code only. A localized description can carry a URL or a path.
     static func error(_ category: Category, _ message: String, _ error: Error) {
+        logger(category).error("\(message, privacy: .public) (\(bounded(error), privacy: .public))")
+    }
+
+    /// An error as its domain and code: the only form of an error that is safe to log or share.
+    static func bounded(_ error: Error) -> String {
         let nsError = error as NSError
-        logger(category).error("\(message, privacy: .public) (\(nsError.domain, privacy: .public) \(nsError.code))")
+        return "\(nsError.domain) \(nsError.code)"
     }
 
     private static func logger(_ category: Category) -> Logger {

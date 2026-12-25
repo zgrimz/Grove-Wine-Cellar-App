@@ -47,7 +47,7 @@ enum SommelierError: LocalizedError, Equatable {
         case .emptyCellar:
             return "Your cellar is empty. Add some wines and the sommelier can pick from them."
         case .noWinesOfColor(let color):
-            return "You have no \(color.rawValue.lowercased()) wines in your cellar. Choose another wine type, or Any."
+            return "You have no \(color.displayName.lowercased()) wines in your cellar. Choose another wine type, or Any."
         }
     }
 }
@@ -55,7 +55,7 @@ enum SommelierError: LocalizedError, Equatable {
 /// Picks a wine from the user's cellar for a dish or an occasion, using whichever AI provider the
 /// user selected.
 enum SommelierService {
-    static func recommend(query: String, inventory: [Wine], pairingType: PairingType = .food,
+    static func recommend(query: String, inventory: [WineRecord], pairingType: PairingType = .food,
                           preferredColor: WineColor? = nil, credentials: AISettings.Credentials,
                           timeout: TimeInterval = 60) async throws -> WineRecommendation {
         // Checked before anything is sent: a model asked to choose from nothing invents a wine.
@@ -73,9 +73,10 @@ enum SommelierService {
         return try recommendation(from: output)
     }
 
-    /// The wines the model may choose from: not archived, and of the preferred colour if one is set.
-    static func candidates(from inventory: [Wine], preferredColor: WineColor?) throws -> [Wine] {
-        let current = inventory.filter { !$0.isArchived }
+    /// The wines the model may choose from: in the cellar with a bottle left, and of the preferred
+    /// colour if one is set.
+    static func candidates(from inventory: [WineRecord], preferredColor: WineColor?) throws -> [WineRecord] {
+        let current = inventory.filter { !$0.isArchived && $0.quantity > 0 }
         guard !current.isEmpty else { throw SommelierError.emptyCellar }
         guard let preferredColor else { return current }
         let matching = current.filter { $0.color == preferredColor }
@@ -85,7 +86,7 @@ enum SommelierService {
 
     // MARK: Request construction
 
-    static func request(query: String, candidates: [Wine], pairingType: PairingType,
+    static func request(query: String, candidates: [WineRecord], pairingType: PairingType,
                         modelID: String, timeout: TimeInterval) -> AIStructuredRequest {
         let ask = pairingType == .food
             ? "Please recommend a wine to pair with this dish:"
@@ -113,6 +114,8 @@ enum SommelierService {
         single best wine from that inventory.
 
         Rules:
+        - Where two wines suit equally, prefer one inside its drinking window over one that is \
+        too young or past it. The current year is \(WineYear.currentYear).
         - Choose only from the inventory. Copy the chosen wine's ID exactly into id, and its name, \
         producer and vintage as the inventory gives them. Use null for a producer or vintage the \
         inventory doesn't list.
@@ -157,7 +160,7 @@ enum SommelierService {
         ],
         required: ["recommendedWine", "whyThisPair", "pairingConfidence", "betterPairingRecommendation"])
 
-    static func formatInventory(_ inventory: [Wine]) -> String {
+    static func formatInventory(_ inventory: [WineRecord]) -> String {
         inventory.map { wine in
             var item = "ID: \(wine.id.uuidString)\n"
             item += "Name: \(wine.name)\n"
@@ -167,17 +170,23 @@ enum SommelierService {
             if let vintage = wine.vintage {
                 item += "Vintage: \(vintage)\n"
             }
-            item += "Color: \(wine.color.rawValue)\n"
-            item += "Style: \(wine.style.rawValue)\n"
-            if !wine.sweetness.isEmpty {
-                let levels = wine.sweetness.map(\.rawValue).sorted().joined(separator: ", ")
-                item += "Sweetness: \(levels)\n"
+            item += "Color: \(wine.color.displayName)\n"
+            item += "Style: \(wine.style.displayName)\n"
+            if let sweetness = wine.sweetness {
+                item += "Sweetness: \(sweetness.displayName)\n"
             }
             if let region = wine.region {
                 item += "Region: \(region)\n"
             }
             if let varietal = wine.varietal {
                 item += "Varietal: \(varietal)\n"
+            }
+            if let window = wine.drinkWindowText {
+                item += "Drinking window: \(window)\n"
+            }
+            item += "Bottles: \(wine.quantity)\n"
+            if let rating = wine.rating {
+                item += "Owner's rating: \(rating)/5\n"
             }
             if let notes = wine.notes, !notes.isEmpty {
                 item += "Notes: \(notes)\n"

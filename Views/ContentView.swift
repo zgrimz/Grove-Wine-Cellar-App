@@ -1,35 +1,34 @@
-// Views/ContentView.swift
 import SwiftUI
 
+/// The app's three tabs: the cellar, the sommelier, and settings.
 struct ContentView: View {
-    @StateObject private var viewModel: WineListViewModel
-    private let repository: WineRepository  // Add this
-    @State private var showingSettings = false
-    
-    init(repository: WineRepository) {
-        self.repository = repository  // Store repository
-        _viewModel = StateObject(wrappedValue: WineListViewModel(repository: repository))
+    @State private var selection: Tab = .cellar
+
+    enum Tab: Hashable {
+        case cellar
+        case sommelier
+        case settings
     }
-    
+
     var body: some View {
-        NavigationView {
-            WineListView(viewModel: viewModel)
-                .toolbar {
-                    ToolbarItem(placement: .navigationBarLeading) {
-                        Button(action: { showingSettings = true }) {
-                            Image(systemName: "gear")
-                        }
-                    }
-                    
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        NavigationLink(destination: WineCellarQueryView(repository: repository)) {  // Use stored repository
-                            Image(systemName: "message.circle")
-                        }
-                    }
-                }
-                .sheet(isPresented: $showingSettings) {
-                    SettingsView()
-                }
+        TabView(selection: $selection) {
+            NavigationStack {
+                WineListView()
+            }
+            .tabItem { Label("Cellar", systemImage: "wineglass") }
+            .tag(Tab.cellar)
+
+            NavigationStack {
+                SommelierView(openSettings: { selection = .settings })
+            }
+            .tabItem { Label("Sommelier", systemImage: "sparkles") }
+            .tag(Tab.sommelier)
+
+            NavigationStack {
+                SettingsView()
+            }
+            .tabItem { Label("Settings", systemImage: "gear") }
+            .tag(Tab.settings)
         }
     }
 }

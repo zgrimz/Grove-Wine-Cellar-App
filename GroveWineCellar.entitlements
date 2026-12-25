@@ -1,5 +1,25 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
-<dict/>
+<dict>
+	<!-- The container the cellar mirrors to when the user turns on Sync with iCloud. Must match
+	     CellarStore.cloudContainerIdentifier. -->
+	<key>com.apple.developer.icloud-container-identifiers</key>
+	<array>
+		<string>iCloud.xyz.grovehouse.grovewinecellar</string>
+	</array>
+	<key>com.apple.developer.icloud-services</key>
+	<array>
+		<string>CloudKit</string>
+	</array>
+	<!-- APNs delivers CloudKit's silent change notifications only to an app with this entitlement
+	     (UIBackgroundModes in Info.plist is the other half). "development" here; Xcode's App Store
+	     export sets "production" from the distribution profile. No notification is ever shown and
+	     the app never asks for notification permission. -->
+	<key>aps-environment</key>
+	<string>development</string>
+	<!-- Deliberately no ubiquity-kvstore-identifier. The AI settings hang off an API key that is
+	     device-local by design (see AISettings), so they are never mirrored through
+	     NSUbiquitousKeyValueStore, and nothing else uses the key-value store. -->
+</dict>
 </plist>

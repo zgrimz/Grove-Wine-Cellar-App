@@ -1,12 +1,13 @@
 import Foundation
 
-struct RecognizedWineAttributes: Codable {
-    let name: String
-    let color: WineColor
-    let style: WineStyle
-    let sweetness: Set<WineSweetness>?
-    let producer: String?
-    let vintage: Int?
-    let region: String?
-    let varietal: String?
+/// What a label scan read from a photo.
+struct RecognizedWineAttributes: Equatable {
+    var name: String
+    var color: WineColor
+    var style: WineStyle
+    var sweetness: WineSweetness?
+    var producer: String?
+    var vintage: Int?
+    var region: String?
+    var varietal: String?
 }

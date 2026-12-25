@@ -3,11 +3,13 @@ import Testing
 @testable import GroveWineCellar
 
 struct SommelierServiceTests {
-    private let red = Wine(name: "Hillside Red", color: .red, style: .still, sweetness: [.dry],
-                           producer: "Example Estate", vintage: 2018, region: "Rioja",
-                           varietal: "Tempranillo", notes: "Decant for an hour")
-    private let white = Wine(name: "Coastal White", color: .white, style: .still)
-    private let archived = Wine(name: "Finished Bottle", color: .red, style: .still, isArchived: true)
+    private let red = WineRecord(name: "Hillside Red", producer: "Example Estate", vintage: 2018,
+                                 region: "Rioja", varietal: "Tempranillo", color: .red, style: .still,
+                                 sweetness: .dry, notes: "Decant for an hour", quantity: 3,
+                                 drinkFrom: 2024, drinkUntil: 2030, rating: 4)
+    private let white = WineRecord(name: "Coastal White", color: .white, style: .still)
+    private let archived = WineRecord(name: "Finished Bottle", color: .red, style: .still, isArchived: true)
+    private let empty = WineRecord(name: "No Bottles Left", color: .red, style: .still, quantity: 0)
 
     // MARK: Candidates
 
@@ -31,6 +33,14 @@ struct SommelierServiceTests {
         #expect(candidates.map(\.id) == [red.id, white.id])
     }
 
+    @Test func aWineWithNoBottlesLeftIsNeverOffered() throws {
+        let candidates = try SommelierService.candidates(from: [red, empty], preferredColor: nil)
+        #expect(candidates.map(\.id) == [red.id])
+        #expect(throws: SommelierError.emptyCellar) {
+            try SommelierService.candidates(from: [empty], preferredColor: nil)
+        }
+    }
+
     @Test func aPreferredColourNarrowsTheChoice() throws {
         let candidates = try SommelierService.candidates(from: [red, white, archived], preferredColor: .red)
         #expect(candidates.map(\.id) == [red.id])
@@ -44,12 +54,18 @@ struct SommelierServiceTests {
         #expect(inventory.contains("Producer: Example Estate"))
         #expect(inventory.contains("Vintage: 2018"))
         #expect(inventory.contains("Sweetness: Dry"))
+        #expect(inventory.contains("Color: Red"))
+        #expect(inventory.contains("Drinking window: 2024\u{2013}2030"))
+        #expect(inventory.contains("Bottles: 3"))
+        #expect(inventory.contains("Owner's rating: 4/5"))
         #expect(inventory.contains("Notes: Decant for an hour"))
         #expect(inventory.contains("\n---\n"))
 
         let whiteEntry = SommelierService.formatInventory([white])
         #expect(!whiteEntry.contains("Producer:"))
         #expect(!whiteEntry.contains("Vintage:"))
+        #expect(!whiteEntry.contains("Drinking window:"))
+        #expect(!whiteEntry.contains("rating"))
     }
 
     @Test func theRequestCarriesTheQueryAndTheInventory() {
@@ -112,5 +128,32 @@ struct SommelierServiceTests {
         #expect(throws: AIRequestError.noUsableAnswer) {
             try SommelierService.recommendation(from: ["whyThisPair": ["Because."], "pairingConfidence": 5])
         }
+    }
+}
+
+struct SommelierMatchTests {
+    private let red = WineRecord(name: "Hillside Red")
+    private let rose = WineRecord(name: "Summer Rosé")
+
+    private func recommended(id: String, name: String) -> WineRecommendation.RecommendedWine {
+        WineRecommendation.RecommendedWine(name: name, producer: nil, vintage: nil, id: id)
+    }
+
+    @Test func aRecommendationIsMatchedByItsID() {
+        let match = SommelierViewModel.match(recommended(id: rose.id.uuidString, name: "Something Else"),
+                                             in: [red, rose])
+        #expect(match == rose.id)
+    }
+
+    @Test func anIDTheCellarDoesNotHaveFallsBackToTheName() {
+        let match = SommelierViewModel.match(recommended(id: UUID().uuidString, name: "summer rose"),
+                                             in: [red, rose])
+        #expect(match == rose.id)
+    }
+
+    @Test func aWineThatIsNotInTheCellarMatchesNothing() {
+        let match = SommelierViewModel.match(recommended(id: "not-an-id", name: "Invented Wine"),
+                                             in: [red, rose])
+        #expect(match == nil)
     }
 }
