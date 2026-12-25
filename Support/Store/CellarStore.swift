@@ -27,7 +27,12 @@ enum CellarStore {
 
     /// The on-disk store, synced or local according to the user's preference.
     static func open(wantsCloud: Bool) throws -> OpenedStore<ModelContainer> {
-        try OpenedStore.open(wantsCloud: wantsCloud) { cloudKit in
+        // The store lives in Application Support, which doesn't exist on a fresh install. Opening
+        // the store there anyway works, but only through an error-and-recover path that fills the
+        // log with failures on every first launch.
+        try? FileManager.default.createDirectory(at: URL.applicationSupportDirectory,
+                                                 withIntermediateDirectories: true)
+        return try OpenedStore.open(wantsCloud: wantsCloud) { cloudKit in
             try ModelContainer(for: schema, configurations: configuration(cloudKit: cloudKit))
         }
     }

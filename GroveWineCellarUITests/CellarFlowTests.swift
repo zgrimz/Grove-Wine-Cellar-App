@@ -28,9 +28,22 @@ final class CellarFlowTests: XCTestCase {
                       file: file, line: line)
     }
 
+    /// Wait for an element that may be further down a form or list. Those build their rows as
+    /// they scroll into view, so a row below the fold doesn't exist until it is scrolled to.
+    private func scrollTo(_ element: XCUIElement, _ description: String,
+                          file: StaticString = #filePath, line: UInt = #line) {
+        var swipes = 0
+        while !element.waitForExistence(timeout: 3), swipes < 4 {
+            app.swipeUp()
+            swipes += 1
+        }
+        waitFor(element, description, file: file, line: line)
+        if !element.isHittable { app.swipeUp() }
+    }
+
     private func type(_ text: String, into field: String) {
         let textField = app.textFields[field]
-        waitFor(textField, "The \(field) field")
+        scrollTo(textField, "The \(field) field")
         textField.tap()
         textField.typeText(text)
     }
@@ -49,10 +62,8 @@ final class CellarFlowTests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
     }
 
-    /// Tap a button further down a list, scrolling to it if it is off screen.
     private func tapScrollingTo(_ button: XCUIElement, _ description: String) {
-        waitFor(button, description)
-        if !button.isHittable { app.swipeUp() }
+        scrollTo(button, description)
         button.tap()
     }
 
@@ -91,7 +102,7 @@ final class CellarFlowTests: XCTestCase {
         app.navigationBars.buttons["Edit"].tap()
         type("2019", into: "Drink From (Year)")
         save()
-        waitFor(element(containing: "From 2019"), "The drinking window set in the form")
+        scrollTo(element(containing: "From 2019"), "The drinking window set in the form")
 
         // Delete it.
         tapScrollingTo(app.buttons["Delete Wine"], "The Delete Wine button")
