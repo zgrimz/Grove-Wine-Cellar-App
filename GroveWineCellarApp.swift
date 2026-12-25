@@ -16,6 +16,14 @@ struct GroveWineCellarApp: App {
         // Keychain straight away and not whenever Settings is first opened.
         _ = AISettings.shared
 
+#if DEBUG
+        // UI tests start from an empty cellar that is never written to disk.
+        if ProcessInfo.processInfo.arguments.contains("--in-memory-store") {
+            store = Result { OpenedStore(store: try CellarStore.inMemory(), state: .local) }
+            return
+        }
+#endif
+
         // The store configuration is fixed when it's created here, so toggling the sync preference
         // only takes effect on the next launch.
         let wantsCloud = UserDefaults.standard.bool(forKey: CellarStore.iCloudSyncKey)

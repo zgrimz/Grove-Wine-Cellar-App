@@ -43,13 +43,11 @@ jobs:
       - name: Build and test
         run: |
           set -o pipefail
-          # No Apple team on CI: sign for the Simulator only. The UI test target is a launch
-          # smoke test and is left to local runs.
+          # No Apple team on CI: sign for the Simulator only. Runs the unit tests and the UI tests.
           xcodebuild test \
             -project GroveWineCellar.xcodeproj \
             -scheme GroveWineCellar \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
-            -only-testing:GroveWineCellarTests \
             -resultBundlePath TestResults.xcresult \
             -collect-test-diagnostics never \
             CODE_SIGN_IDENTITY=- \

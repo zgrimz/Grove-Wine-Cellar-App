@@ -27,8 +27,13 @@ struct WineFormView: View {
             photoSection
 
             Section("Wine") {
+                // Wine names are proper nouns in several languages. Autocorrect only gets in the way.
                 TextField("Name", text: $model.draft.name)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
                 TextField("Producer", text: $model.draft.producer)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
                 TextField("Vintage", text: $model.draft.vintage)
                     .keyboardType(.numberPad)
                 Picker("Color", selection: $model.draft.color) {
@@ -48,7 +53,11 @@ struct WineFormView: View {
                     }
                 }
                 TextField("Region", text: $model.draft.region)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
                 TextField("Varietal", text: $model.draft.varietal)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
             }
 
             Section {
