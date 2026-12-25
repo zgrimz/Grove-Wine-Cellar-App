@@ -82,10 +82,11 @@ struct WineRowView: View {
     }
 
     /// Worth a line in the list only when there is something to act on.
-    static func windowNote(for record: WineRecord) -> String? {
-        switch record.drinkStatus() {
+    static func windowNote(for record: WineRecord, in year: Int = WineYear.currentYear) -> String? {
+        let status = record.drinkStatus(in: year)
+        switch status {
         case .unknown, .ready: return nil
-        case .tooYoung, .pastPeak: return record.drinkStatus().label
+        case .tooYoung, .pastPeak: return status.label
         }
     }
 }
